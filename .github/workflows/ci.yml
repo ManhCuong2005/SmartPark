@@ -20,7 +20,13 @@ jobs:
           flutter-version: "3.29.0"
           cache: true
       - run: flutter pub get
-      - run: flutter analyze
+      - run: |
+          if ! OUTPUT=$(flutter analyze 2>&1); then
+            echo "$OUTPUT"
+            echo "::error title=Flutter analyze failure::$(echo "$OUTPUT" | tr '\n' ' ' | head -c 900)"
+            exit 1
+          fi
+          echo "$OUTPUT"
       - run: flutter test
       - run: dart run tools/prepare_web.dart
       - run: flutter build web --release
@@ -38,6 +44,7 @@ jobs:
         with:
           flutter-version: "3.29.0"
           cache: true
+      - uses: android-actions/setup-android@v4
       - run: sdkmanager "platforms;android-36" "ndk;27.0.12077973"
       - run: flutter pub get
       - run: flutter build apk --debug --flavor customer -t lib/main.dart
@@ -86,4 +93,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - run: node tools/test_backend.mjs --url postgresql://postgres:test-only@127.0.0.1:5432/smartpark_test
+      - run: |
+          if ! OUTPUT=$(node tools/test_backend.mjs --url postgresql://postgres:test-only@127.0.0.1:5432/smartpark_test 2>&1); then
+            echo "$OUTPUT"
+            echo "::error title=Database test failure::$(echo "$OUTPUT" | tr '\n' ' ' | head -c 900)"
+            exit 1
+          fi
+          echo "$OUTPUT"

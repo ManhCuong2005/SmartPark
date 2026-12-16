@@ -267,7 +267,8 @@ class _StaffIncidentScreenState extends State<StaffIncidentScreen> {
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     key: ValueKey('lot-$lotId'),
-                    initialValue: lotId,
+                    // ignore: deprecated_member_use
+                    value: lotId,
                     items:
                         lots
                             .map(
@@ -287,7 +288,8 @@ class _StaffIncidentScreenState extends State<StaffIncidentScreen> {
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     key: ValueKey('cat-$category'),
-                    initialValue: category,
+                    // ignore: deprecated_member_use
+                    value: category,
                     items: const [
                       DropdownMenuItem(
                         value: 'wrong_slot',
