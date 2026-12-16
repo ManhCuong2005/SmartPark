@@ -82,32 +82,32 @@ create policy profiles_read on public.profiles for select to authenticated using
     cardinality((select public.owned_lot_ids())) > 0
     and exists (
       select 1 from public.lot_staff s
-      where s.user_id = profiles.id and s.lot_id = any((select public.owned_lot_ids()))
+      where s.user_id = profiles.id and s.lot_id = any((select public.owned_lot_ids())::uuid[])
     )
   )
   or (
     cardinality((select public.worked_lot_ids())) > 0
     and exists (
       select 1 from public.bookings b
-      where b.customer_id = profiles.id and b.lot_id = any((select public.worked_lot_ids()))
+      where b.customer_id = profiles.id and b.lot_id = any((select public.worked_lot_ids())::uuid[])
     )
   )
 );
 
 drop policy if exists lots_read on public.parking_lots;
 create policy lots_read on public.parking_lots for select to authenticated using (
-  enabled or id = any((select public.worked_lot_ids()))
+  enabled or id = any((select public.worked_lot_ids())::uuid[])
 );
 
 drop policy if exists slots_read on public.parking_slots;
 create policy slots_read on public.parking_slots for select to authenticated using (
-  lot_id = any((select public.worked_lot_ids()))
+  lot_id = any((select public.worked_lot_ids())::uuid[])
   or exists (select 1 from public.parking_lots l where l.id = lot_id and l.enabled)
 );
 
 drop policy if exists staff_read on public.lot_staff;
 create policy staff_read on public.lot_staff for select to authenticated using (
-  user_id = (select auth.uid()) or lot_id = any((select public.owned_lot_ids()))
+  user_id = (select auth.uid()) or lot_id = any((select public.owned_lot_ids())::uuid[])
 );
 
 drop policy if exists vehicles_read on public.vehicles;
@@ -117,14 +117,14 @@ create policy vehicles_read on public.vehicles for select to authenticated using
     cardinality((select public.worked_lot_ids())) > 0
     and exists (
       select 1 from public.bookings b
-      where b.vehicle_id = vehicles.id and b.lot_id = any((select public.worked_lot_ids()))
+      where b.vehicle_id = vehicles.id and b.lot_id = any((select public.worked_lot_ids())::uuid[])
     )
   )
 );
 
 drop policy if exists bookings_read on public.bookings;
 create policy bookings_read on public.bookings for select to authenticated using (
-  customer_id = (select auth.uid()) or lot_id = any((select public.worked_lot_ids()))
+  customer_id = (select auth.uid()) or lot_id = any((select public.worked_lot_ids())::uuid[])
 );
 
 drop policy if exists events_read on public.parking_events;
@@ -132,7 +132,7 @@ create policy events_read on public.parking_events for select to authenticated u
   exists (
     select 1 from public.bookings b
     where b.id = booking_id
-      and (b.customer_id = (select auth.uid()) or b.lot_id = any((select public.worked_lot_ids())))
+      and (b.customer_id = (select auth.uid()) or b.lot_id = any((select public.worked_lot_ids())::uuid[]))
   )
 );
 
@@ -141,7 +141,7 @@ create policy payments_read on public.payments for select to authenticated using
   exists (
     select 1 from public.bookings b
     where b.id = booking_id
-      and (b.customer_id = (select auth.uid()) or b.lot_id = any((select public.owned_lot_ids())))
+      and (b.customer_id = (select auth.uid()) or b.lot_id = any((select public.owned_lot_ids())::uuid[]))
   )
 );
 
@@ -157,7 +157,7 @@ create policy favorites_read on public.favorites for select to authenticated usi
 
 drop policy if exists incident_reports_read on public.incident_reports;
 create policy incident_reports_read on public.incident_reports for select to authenticated using (
-  lot_id = any((select public.worked_lot_ids()))
+  lot_id = any((select public.worked_lot_ids())::uuid[])
 );
 
 drop policy if exists evidence_own_insert on storage.objects;
@@ -269,7 +269,7 @@ language sql stable security definer set search_path = '' as $$
     select l.id
     from public.parking_lots l
     where (select auth.uid()) is not null
-      and (l.enabled or l.id = any((select public.worked_lot_ids())))
+      and (l.enabled or l.id = any((select public.worked_lot_ids())::uuid[]))
   ),
   busy_slots as (
     select distinct b.slot_id
