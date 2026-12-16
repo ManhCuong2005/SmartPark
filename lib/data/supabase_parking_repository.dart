@@ -235,7 +235,7 @@ class SupabaseParkingRepository implements ParkingRepository {
       }
       if (e.status == 404) {
         throw const ParkFailure(
-          'Chưa bật AI server cục bộ (Run-SmartPark.cmd). Cài Ollama + chạy "ollama pull gemma3:4b" để chạy model cục bộ miễn phí.',
+          'Chưa kết nối được AI Server cục bộ (http://127.0.0.1:8787). Hãy khởi động bằng Run-SmartPark.cmd.',
         );
       }
       throw ParkFailure(
@@ -243,6 +243,12 @@ class SupabaseParkingRepository implements ParkingRepository {
         retryable: e.status >= 500 || e.status == 429,
       );
     } catch (e) {
+      if (localUrl != null) {
+        throw const ParkFailure(
+          'Không kết nối được AI Server cục bộ (http://127.0.0.1:8787). Hãy kiểm tra AI Server đang chạy.',
+          retryable: true,
+        );
+      }
       throw translate(e);
     }
   }
