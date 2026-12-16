@@ -1,4 +1,4 @@
-﻿name: smartpark
+name: smartpark
 description: SmartPark customer and staff apps with Supabase and offline parking operations.
 publish_to: none
 version: 1.0.0+1
@@ -8,7 +8,6 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_svg: ^2.2.2
-  cupertino_icons: ^1.0.8
   flutter_riverpod: ^2.6.1
   supabase_flutter: ^2.8.4
   drift: ^2.26.0
@@ -24,6 +23,8 @@ dependencies:
   flutter_map: ^8.1.0
   latlong2: ^0.9.1
   geolocator: ^13.0.2
+  http: ^1.2.2
+  url_launcher: ^6.3.2
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -39,10 +40,3 @@ flutter:
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter.ttf
-          weight: 400
-        - asset: assets/fonts/Inter.ttf
-          weight: 500
-        - asset: assets/fonts/Inter.ttf
-          weight: 600
-        - asset: assets/fonts/Inter.ttf
-          weight: 700

@@ -11,96 +11,99 @@ class VehiclesScreen extends StatelessWidget {
     String kind = old?.kind ?? 'car';
     bool isDefault = old?.isDefault ?? repository.vehicles.isEmpty;
     final form = GlobalKey<FormState>();
-    await showDialog<void>(
-      context: context,
-      builder:
-          (dialog) => StatefulBuilder(
-            builder:
-                (dialog, set) => AlertDialog(
-                  title: Text(
-                    old == null ? 'Thêm phương tiện' : 'Sửa phương tiện',
-                  ),
-                  content: SingleChildScrollView(
-                    child: Form(
-                      key: form,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TextFormField(
-                            controller: label,
-                            decoration: const InputDecoration(
-                              labelText: 'Tên phương tiện',
-                            ),
-                            validator:
-                                (v) =>
-                                    v == null || v.trim().isEmpty
-                                        ? 'Nhập tên phương tiện'
-                                        : null,
-                          ),
-                          const SizedBox(height: 16),
-                          TextFormField(
-                            controller: plate,
-                            decoration: const InputDecoration(
-                              labelText: 'Biển số',
-                            ),
-                          ),
-                          DropdownButton<String>(
-                            value: kind,
-                            isExpanded: true,
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'car',
-                                child: Text('Ô tô'),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder:
+            (dialog) => StatefulBuilder(
+              builder:
+                  (dialog, set) => AlertDialog(
+                    title: Text(
+                      old == null ? 'Thêm phương tiện' : 'Sửa phương tiện',
+                    ),
+                    content: SingleChildScrollView(
+                      child: Form(
+                        key: form,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextFormField(
+                              controller: label,
+                              decoration: const InputDecoration(
+                                labelText: 'Tên phương tiện',
                               ),
-                              DropdownMenuItem(
-                                value: 'motorcycle',
-                                child: Text('Xe máy'),
+                              validator:
+                                  (v) =>
+                                      v == null || v.trim().isEmpty
+                                          ? 'Nhập tên phương tiện'
+                                          : null,
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: plate,
+                              decoration: const InputDecoration(
+                                labelText: 'Biển số',
                               ),
-                            ],
-                            onChanged: (v) => set(() => kind = v!),
-                          ),
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Phương tiện mặc định'),
-                            value: isDefault,
-                            onChanged: (v) => set(() => isDefault = v!),
-                          ),
-                        ],
+                            ),
+                            DropdownButton<String>(
+                              value: kind,
+                              isExpanded: true,
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'car',
+                                  child: Text('Ô tô'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'motorcycle',
+                                  child: Text('Xe máy'),
+                                ),
+                              ],
+                              onChanged: (v) => set(() => kind = v!),
+                            ),
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Phương tiện mặc định'),
+                              value: isDefault,
+                              onChanged: (v) => set(() => isDefault = v!),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialog),
+                        child: const Text('Hủy'),
+                      ),
+                      FilledButton(
+                        onPressed: () async {
+                          if (!form.currentState!.validate()) return;
+                          final ok = await runAction(
+                            context,
+                            () => repository.saveVehicle(
+                              old: old,
+                              label: label.text,
+                              plate: plate.text,
+                              kind: kind,
+                              isDefault: isDefault,
+                            ),
+                            success:
+                                'Đã lưu yêu cầu. Kiểm tra hàng đợi nếu chưa có mạng.',
+                          );
+                          if (ok && dialog.mounted) Navigator.pop(dialog);
+                        },
+                        child: const Text('Lưu'),
+                      ),
+                    ],
                   ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialog),
-                      child: const Text('Hủy'),
-                    ),
-                    FilledButton(
-                      onPressed: () async {
-                        if (!form.currentState!.validate()) return;
-                        final ok = await runAction(
-                          context,
-                          () => repository.saveVehicle(
-                            old: old,
-                            label: label.text,
-                            plate: plate.text,
-                            kind: kind,
-                            isDefault: isDefault,
-                          ),
-                          success:
-                              'Đã lưu yêu cầu. Kiểm tra hàng đợi nếu chưa có mạng.',
-                        );
-                        if (ok && dialog.mounted) Navigator.pop(dialog);
-                      },
-                      child: const Text('Lưu'),
-                    ),
-                  ],
-                ),
-          ),
-    );
-    // Wait for the dialog's exit animation before releasing its controllers.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    label.dispose();
-    plate.dispose();
+            ),
+      );
+    } finally {
+      // Wait for the dialog's exit animation before releasing its controllers.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      label.dispose();
+      plate.dispose();
+    }
   }
 
   @override
@@ -237,7 +240,7 @@ class NotificationsScreen extends StatelessWidget {
                       ),
                       title: Text(n['title'] as String),
                       subtitle: Text(
-                        '${n['body']}\n${DateTime.parse(n['created_at'] as String).toLocal()}',
+                        '${n['body']}\n${displayDateTime(n['created_at'] as String?)}',
                       ),
                     ),
                   ),

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Panel,
@@ -7,27 +7,61 @@ import {
   Button,
   Dialog,
   Empty,
+  Pagination,
   SearchField,
 } from "../components/ui";
 import { useAdmin, exportCsv } from "../data/store";
 import { money, shifts } from "../data/models";
 import type { Booking, Staff } from "../data/models";
 
+const PAGE_SIZE = 20;
+
 export function BookingsPage() {
   const { data, command, notice } = useAdmin(),
     [params] = useSearchParams(),
     [query, setQuery] = useState(params.get("q") ?? ""),
+    deferredQuery = useDeferredValue(query),
     [status, setStatus] = useState(""),
     [date, setDate] = useState(""),
+    [page, setPage] = useState(1),
+    [vehiclePage, setVehiclePage] = useState(1),
     [detail, setDetail] = useState<Booking | null>(null),
     [busy, setBusy] = useState(false);
-  const rows = data.bookings.filter(
-    (b) =>
-      (b.id + " " + b.customer + " " + b.plate)
-        .toLowerCase()
-        .includes(query.toLowerCase()) &&
-      (!status || b.status === status) &&
-      (!date || b.date === date),
+
+  useEffect(() => {
+    const q = params.get("q");
+    if (q !== null) setQuery(q);
+  }, [params]);
+
+  const rows = useMemo(() => {
+    const q = deferredQuery.toLowerCase();
+    return data.bookings.filter(
+      (b) =>
+        (!q ||
+          (b.id + " " + b.customer + " " + b.plate)
+            .toLowerCase()
+            .includes(q)) &&
+        (!status || b.status === status) &&
+        (!date || b.date === date),
+    );
+  }, [data.bookings, deferredQuery, status, date]);
+
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE_SIZE)));
+  const visibleRows = useMemo(
+    () => rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [rows, safePage],
+  );
+  const safeVehiclePage = Math.min(
+    vehiclePage,
+    Math.max(1, Math.ceil(data.vehicles.length / PAGE_SIZE)),
+  );
+  const visibleVehicles = useMemo(
+    () =>
+      data.vehicles.slice(
+        (safeVehiclePage - 1) * PAGE_SIZE,
+        safeVehiclePage * PAGE_SIZE,
+      ),
+    [data.vehicles, safeVehiclePage],
   );
   return (
     <>
@@ -53,7 +87,7 @@ export function BookingsPage() {
                   b.id,
                   b.customer,
                   b.plate,
-                  data.lots.find((l) => l.id === b.lotId)?.name ?? "",
+                  data.lotNames[b.lotId] ?? "",
                   b.date,
                   b.status,
                   b.amount,
@@ -69,13 +103,19 @@ export function BookingsPage() {
         <div className="live-filters">
           <SearchField
             value={query}
-            onChange={setQuery}
+            onChange={(v) => {
+              setQuery(v);
+              setPage(1);
+            }}
             placeholder="Tìm mã vé, khách hoặc biển số"
           />
           <select
             aria-label="Trạng thái vé"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="">Tất cả trạng thái</option>
             {["Đã xác nhận", "Đang sử dụng", "Hoàn thành", "Đã hủy"].map(
@@ -88,8 +128,25 @@ export function BookingsPage() {
             type="date"
             aria-label="Ngày đặt chỗ"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => {
+              setDate(e.target.value);
+              setPage(1);
+            }}
           />
+          {(query || status || date) && (
+            <Button
+              type="button"
+              secondary
+              onClick={() => {
+                setQuery("");
+                setStatus("");
+                setDate("");
+                setPage(1);
+              }}
+            >
+              Xóa bộ lọc
+            </Button>
+          )}
         </div>
         <div className="table-scroll">
           <table>
@@ -106,12 +163,12 @@ export function BookingsPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((b) => (
+              {visibleRows.map((b) => (
                 <tr key={b.id}>
                   <td>{b.id.slice(0, 8)}</td>
                   <td>{b.customer}</td>
                   <td>{b.plate}</td>
-                  <td>{data.lots.find((l) => l.id === b.lotId)?.name}</td>
+                  <td>{data.lotNames[b.lotId]}</td>
                   <td>
                     {b.date}
                     <br />
@@ -132,6 +189,15 @@ export function BookingsPage() {
           </table>
           {!rows.length && <Empty message="Chưa có đặt chỗ phù hợp." />}
         </div>
+        {rows.length > PAGE_SIZE && (
+          <Pagination
+            page={safePage}
+            count={rows.length}
+            pageSize={PAGE_SIZE}
+            onChange={setPage}
+            noun="vé"
+          />
+        )}
       </Panel>
       <Panel>
         <h2>Phương tiện đã sử dụng bãi</h2>
@@ -145,7 +211,7 @@ export function BookingsPage() {
               </tr>
             </thead>
             <tbody>
-              {data.vehicles.map((v) => (
+              {visibleVehicles.map((v) => (
                 <tr key={String(v.id)}>
                   <td>{String(v.label)}</td>
                   <td>{String(v.plate)}</td>
@@ -155,6 +221,15 @@ export function BookingsPage() {
             </tbody>
           </table>
         </div>
+        {data.vehicles.length > PAGE_SIZE && (
+          <Pagination
+            page={safeVehiclePage}
+            count={data.vehicles.length}
+            pageSize={PAGE_SIZE}
+            onChange={setVehiclePage}
+            noun="phương tiện"
+          />
+        )}
         <p>
           Khách quản lý biển số trong ứng dụng. Nhân viên kiểm tra biển số thực
           tế khi xe vào/ra.
@@ -215,10 +290,26 @@ export function BookingsPage() {
 }
 export function StaffPage() {
   const { data } = useAdmin(),
-    [query, setQuery] = useState(""),
+    [params] = useSearchParams(),
+    [query, setQuery] = useState(params.get("q") ?? ""),
+    deferredQuery = useDeferredValue(query),
+    [page, setPage] = useState(1),
     [editor, setEditor] = useState<Staff | null | undefined>();
-  const rows = data.staff.filter((s) =>
-    (s.name + " " + s.email).toLowerCase().includes(query.toLowerCase()),
+  useEffect(() => {
+    const q = params.get("q");
+    if (q !== null) setQuery(q);
+  }, [params]);
+  const rows = useMemo(() => {
+    const q = deferredQuery.toLowerCase();
+    if (!q) return data.staff;
+    return data.staff.filter((s) =>
+      (s.name + " " + s.email).toLowerCase().includes(q),
+    );
+  }, [data.staff, deferredQuery]);
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE_SIZE)));
+  const visibleRows = useMemo(
+    () => rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [rows, safePage],
   );
   return (
     <>
@@ -250,11 +341,11 @@ export function StaffPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((s) => (
+              {visibleRows.map((s) => (
                 <tr key={s.id}>
                   <td>{s.name}</td>
                   <td>{s.email}</td>
-                  <td>{data.lots.find((l) => l.id === s.lotId)?.name}</td>
+                  <td>{data.lotNames[s.lotId]}</td>
                   <td>{shifts[s.shift]}</td>
                   <td>
                     <Badge>{s.active ? "Hoạt động" : "Tạm ngưng"}</Badge>
@@ -270,6 +361,15 @@ export function StaffPage() {
           </table>
           {!rows.length && <Empty message="Chưa có nhân viên phù hợp." />}
         </div>
+        {rows.length > PAGE_SIZE && (
+          <Pagination
+            page={safePage}
+            count={rows.length}
+            pageSize={PAGE_SIZE}
+            onChange={setPage}
+            noun="nhân viên"
+          />
+        )}
       </Panel>
       {editor !== undefined && (
         <StaffEditor staff={editor} onClose={() => setEditor(undefined)} />

@@ -58,8 +58,8 @@ class StaffHomeScreen extends StatelessWidget {
                                 ),
                                 child: Row(
                                   children: [
-                                    FigmaAsset('27:42', 'OnlineDot', size: 8),
-                                    SizedBox(width: 8),
+                                    const FigmaAsset('27:42', 'OnlineDot', size: 8),
+                                    const SizedBox(width: 8),
                                     Txt(
                                       repository.online
                                           ? 'Đã kết nối'
@@ -125,7 +125,7 @@ class StaffHomeScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Txt(
-                                  '${repository.lots.where((l) => repository.snapshot.rows('memberships').any((m) => m['lot_id'] == l.id && m['user_id'] == repository.userId && m['active'] == true) || repository.snapshot.rows('lots').any((r) => r['id'] == l.id && r['owner_id'] == repository.userId)).fold<int>(0, (n, l) => n + l.spaces)}',
+                                  '${repository.assignedLots.fold<int>(0, (n, l) => n + l.spaces)}',
                                   size: 34,
                                   weight: FontWeight.w700,
                                   color: ParkColors.teal,
@@ -224,12 +224,12 @@ class StaffHomeScreen extends StatelessWidget {
               const SizedBox(height: 14),
               const SizedBox(height: 9),
               ParkCard(
-                color: Color(0xFFFFF6E7),
-                padding: EdgeInsets.all(15),
+                color: const Color(0xFFFFF6E7),
+                padding: const EdgeInsets.all(15),
                 child: Row(
                   children: [
-                    FigmaAsset('27:42', 'IconAlert', size: 21),
-                    SizedBox(width: 9),
+                    const FigmaAsset('27:42', 'IconAlert', size: 21),
+                    const SizedBox(width: 9),
                     Expanded(
                       child: Txt(
                         '${repository.operations.length} thao tác đang chờ đồng bộ. Xem mục Tài khoản → Đồng bộ dữ liệu.',

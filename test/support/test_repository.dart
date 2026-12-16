@@ -127,6 +127,40 @@ class TestRepository implements ParkingRepository {
   Future<Json> reportIncident(String lotId, String? bookingId, String category, String description) async => {'id': 'test-incident'};
 
   @override
+  Future<Json> analyzeIncidentImage({
+    required String imageBase64,
+    required String mimeType,
+    String? note,
+    String? lotName,
+  }) async => {
+    'category': 'wrong_slot',
+    'priority': 'medium',
+    'description': 'Xe đỗ lệch vạch ô đỗ.',
+    'suggested_action': 'Nhắc nhở chủ xe di chuyển đúng vị trí.',
+  };
+
+  @override
+  Future<Json> askCustomerAssistant({
+    required String message,
+    String? previousInteractionId,
+    double? latitude,
+    double? longitude,
+  }) async => {
+    'reply': 'Bãi Test Parking hiện còn 1 chỗ trống, giá 15.000đ/giờ.',
+    'interaction_id': 'test-interaction-1',
+    'recommended_lots': [
+      {
+        'id': '20000000-0000-0000-0000-000000000001',
+        'name': 'Test Parking',
+        'area': 'Test area',
+        'free_slots': 1,
+        'car_rate': 15000,
+        'motorcycle_rate': 5000,
+      },
+    ],
+  };
+
+  @override
   Future<void> enqueue(PendingOperation operation) async {
     queued.add(operation);
   }

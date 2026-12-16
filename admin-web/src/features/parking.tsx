@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Panel,
   PageHeading,
@@ -17,16 +17,64 @@ import type { Lot } from "../data/models";
 
 export function OverviewPage() {
   const { data } = useAdmin(),
-    [date, setDate] = useState(localDate());
-  const used = data.lots.reduce((n, l) => n + l.occupied, 0),
-    capacity = data.slots.filter((s) => s.enabled).length;
-  const paid = data.payments.filter((p) => localDate(p.paidAt) === date),
-    revenue = paid.reduce((n, p) => n + p.amount, 0);
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(`${date}T12:00:00`);
-    d.setDate(d.getDate() - 6 + i);
-    return localDate(d);
-  });
+    [date, setDate] = useState(() => localDate());
+
+  const {
+    activeLots,
+    used,
+    capacity,
+    freeSlots,
+    paidCount,
+    revenue,
+    trafficPoints,
+  } = useMemo(() => {
+    let active = 0;
+    let totalUsed = 0;
+    for (const l of data.lots) {
+      if (l.enabled) active++;
+      totalUsed += l.occupied;
+    }
+    let enabledSlots = 0;
+    let availableSlots = 0;
+    for (const s of data.slots) {
+      if (s.enabled) {
+        enabledSlots++;
+        if (!s.occupied) availableSlots++;
+      }
+    }
+    let dayPaidCount = 0;
+    let dayRevenue = 0;
+    for (const p of data.payments) {
+      if (localDate(p.paidAt) === date) {
+        dayPaidCount++;
+        dayRevenue += p.amount;
+      }
+    }
+    const dayKeys = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(`${date}T12:00:00`);
+      d.setDate(d.getDate() - 6 + i);
+      return localDate(d);
+    });
+    const countsByDay = new Map<string, number>(dayKeys.map((k) => [k, 0]));
+    for (const b of data.bookings) {
+      if (!b.checkedIn) continue;
+      const key = localDate(b.checkedIn);
+      if (countsByDay.has(key)) countsByDay.set(key, countsByDay.get(key)! + 1);
+    }
+    return {
+      activeLots: active,
+      used: totalUsed,
+      capacity: enabledSlots,
+      freeSlots: availableSlots,
+      paidCount: dayPaidCount,
+      revenue: dayRevenue,
+      trafficPoints: dayKeys.map((k) => ({
+        label: k.slice(5),
+        value: countsByDay.get(k) ?? 0,
+      })),
+    };
+  }, [data.bookings, data.lots, data.payments, data.slots, date]);
+
   return (
     <>
       <PageHeading
@@ -44,7 +92,7 @@ export function OverviewPage() {
       <div className="metrics four">
         <Metric
           label="Bãi đỗ đang hoạt động"
-          value={data.lots.filter((l) => l.enabled).length}
+          value={activeLots}
           detail="Bãi thuộc quyền quản lý"
           icon="IconBuilding1"
         />
@@ -57,14 +105,14 @@ export function OverviewPage() {
         />
         <Metric
           label="Chỗ khả dụng hiện tại"
-          value={data.slots.filter((s) => s.enabled && !s.occupied).length}
+          value={freeSlots}
           detail={`Tổng ${capacity} vị trí đang mở`}
           icon="IconMapPin"
         />
         <Metric
           label="Doanh thu ngày đã chọn"
           value={money(revenue)}
-          detail={`${paid.length} giao dịch tiền mặt đã xác nhận`}
+          detail={`${paidCount} giao dịch tiền mặt đã xác nhận`}
           icon="IconChart1"
           tone="green"
         />
@@ -72,14 +120,7 @@ export function OverviewPage() {
       <div className="overview-charts">
         <Panel className="traffic-panel">
           <h2>Lượt xe vào · 7 ngày</h2>
-          <LiveBars
-            points={days.map((d) => ({
-              label: d.slice(5),
-              value: data.bookings.filter(
-                (b) => b.checkedIn && localDate(b.checkedIn) === d,
-              ).length,
-            }))}
-          />
+          <LiveBars points={trafficPoints} />
         </Panel>
         <Panel className="occupancy-panel">
           <h2>Tình trạng chỗ đỗ</h2>
@@ -125,7 +166,7 @@ export function OverviewPage() {
                   </td>
                   <td>{b.customer}</td>
                   <td>{b.plate}</td>
-                  <td>{data.lots.find((l) => l.id === b.lotId)?.name}</td>
+                  <td>{data.lotNames[b.lotId]}</td>
                   <td>
                     <Badge>{b.status}</Badge>
                   </td>
@@ -141,13 +182,25 @@ export function OverviewPage() {
 }
 export function ParkingPage() {
   const { data } = useAdmin(),
-    [query, setQuery] = useState(""),
+    [params] = useSearchParams(),
+    [query, setQuery] = useState(params.get("q") ?? ""),
+    deferredQuery = useDeferredValue(query),
     [editor, setEditor] = useState<Lot | null | undefined>(),
     [selected, setSelected] = useState("");
-  const filtered = data.lots.filter((l) =>
-    (l.name + " " + l.area)
-      .toLocaleLowerCase("vi")
-      .includes(query.toLocaleLowerCase("vi")),
+  useEffect(() => {
+    const q = params.get("q");
+    if (q !== null) setQuery(q);
+  }, [params]);
+  const filtered = useMemo(() => {
+    const q = deferredQuery.toLocaleLowerCase("vi");
+    if (!q) return data.lots;
+    return data.lots.filter((l) =>
+      (l.name + " " + l.area).toLocaleLowerCase("vi").includes(q),
+    );
+  }, [data.lots, deferredQuery]);
+  const totalOccupied = useMemo(
+    () => data.lots.reduce((n, l) => n + l.occupied, 0),
+    [data.lots],
   );
   const current = data.lots.some((l) => l.id === selected)
     ? selected
@@ -174,9 +227,7 @@ export function ParkingPage() {
         />
         <Metric
           label="Xe trong bãi"
-          value={
-            data.bookings.filter((b) => b.status === "Đang sử dụng").length
-          }
+          value={totalOccupied}
           detail="Trạng thái từ máy chủ"
           icon="IconCar1"
         />
@@ -355,6 +406,10 @@ function SlotManager({
 }) {
   const { data, command } = useAdmin(),
     [busy, setBusy] = useState(false);
+  const lotSlots = useMemo(
+    () => data.slots.filter((s) => s.lotId === lotId),
+    [data.slots, lotId],
+  );
   return (
     <Panel>
       <h2>Quản lý vị trí đỗ</h2>
@@ -370,9 +425,7 @@ function SlotManager({
         ))}
       </select>
       <div className="slot-grid">
-        {data.slots
-          .filter((s) => s.lotId === lotId)
-          .map((s) => (
+        {lotSlots.map((s) => (
             <button
               key={s.id}
               disabled={busy || s.occupied}

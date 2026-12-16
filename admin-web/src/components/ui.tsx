@@ -13,12 +13,15 @@ export function Asset({
 }) {
   const context = useContext(FrameContext),
     key = `${(frame ?? context).replace(":", "_")}_img${name}`;
-  const size = dimensions[key as keyof typeof dimensions];
+  const size = dimensions[key as keyof typeof dimensions] as
+    | { width: number; height: number; file?: string }
+    | undefined;
   if (!size) throw new Error("Unknown Figma asset: " + key);
+  const fileKey = size.file ?? key;
   return (
     <img
       className={`figma-asset ${className}`}
-      src={`/assets/figma/${key}.svg`}
+      src={`/assets/figma/${fileKey}.svg`}
       width={size.width}
       height={size.height}
       alt=""
@@ -213,8 +216,10 @@ export function Dialog({
     id = useId();
   useEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
   }, []);
   return (
     <dialog

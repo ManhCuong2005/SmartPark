@@ -58,6 +58,7 @@ export type Slot = {
 export type Incident = { id: string; lotId: string; reporter: string; bookingId: string | null; category: string; description: string; status: "open" | "in_progress" | "resolved"; resolution: string; createdAt: string; updatedAt: string };
 export type AdminData = {
   lots: Lot[];
+  lotNames: Record<string, string>;
   bookings: Booking[];
   staff: Staff[];
   pricing: Record<string, Pricing>;
@@ -68,6 +69,7 @@ export type AdminData = {
 };
 export const emptyData: AdminData = {
   lots: [],
+  lotNames: {},
   bookings: [],
   staff: [],
   pricing: {},
@@ -76,8 +78,21 @@ export const emptyData: AdminData = {
   vehicles: [],
   incidents: [],
 };
-export const money = (n: number) =>
-  new Intl.NumberFormat("vi-VN").format(n) + "đ";
+const numberFormatter = new Intl.NumberFormat("vi-VN");
+const timeFormatter = new Intl.DateTimeFormat("vi-VN", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const dateTimeFormatter = new Intl.DateTimeFormat("vi-VN", {
+  dateStyle: "short",
+  timeStyle: "medium",
+});
+export const formatNumber = (n: number) => numberFormatter.format(n);
+export const money = (n: number) => numberFormatter.format(n) + "đ";
+export const formatTime = (value: string | Date) =>
+  timeFormatter.format(new Date(value));
+export const formatDateTime = (value: string | Date) =>
+  dateTimeFormatter.format(new Date(value));
 export const pad = (n: number) => String(n).padStart(2, "0");
 export const shortLot = (lot?: Lot) => lot?.name ?? "Chưa phân công";
 export const shifts = {

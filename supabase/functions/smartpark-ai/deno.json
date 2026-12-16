@@ -1,0 +1,6 @@
+{
+  "imports": {
+    "@google/genai": "npm:@google/genai@^3.8.0",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@^2.49.0"
+  }
+}

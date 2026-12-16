@@ -1,3 +1,5 @@
+import { formatNumber } from "../data/models";
+
 export function LiveBars({
   points,
 }: {
@@ -17,7 +19,7 @@ export function LiveBars({
         const w = width / Math.max(points.length, 1),
           h = (p.value / max) * (height - 20);
         return (
-          <g key={p.label}>
+          <g key={`${p.label}-${i}`}>
             <rect
               x={i * w + w * 0.2}
               y={height - h}
@@ -27,7 +29,7 @@ export function LiveBars({
               fill="#315fea"
             >
               <title>
-                {p.label}: {p.value.toLocaleString("vi-VN")}
+                {p.label}: {formatNumber(p.value)}
               </title>
             </rect>
             <text

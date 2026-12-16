@@ -2,7 +2,7 @@ project_id = "smartpark"
 
 [api]
 enabled = true
-schemas = ["public", "graphql_public"]
+schemas = ["public"]
 extra_search_path = ["public", "extensions"]
 max_rows = 1000
 

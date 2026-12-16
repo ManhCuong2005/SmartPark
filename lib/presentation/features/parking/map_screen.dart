@@ -291,7 +291,7 @@ class _MapAttribution extends StatelessWidget {
   Widget build(BuildContext context) => Align(
         alignment: Alignment.bottomRight,
         child: Container(
-          color: Colors.white.withOpacity(0.7),
+          color: const Color(0xB3FFFFFF),
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: InkWell(
             onTap: () => launchUrl(

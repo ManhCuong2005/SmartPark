@@ -317,13 +317,15 @@ class _AuthScreenState extends State<AuthScreen> {
         obscureText: password && obscure,
         keyboardType: type,
         validator: (v) {
-          if (v == null || v.trim().isEmpty) return 'Vui lòng nhập $label';
+          final trimmed = v?.trim() ?? '';
+          if (trimmed.isEmpty) return 'Vui lòng nhập $label';
           if (type == TextInputType.emailAddress &&
-              !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v)) {
+              !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(trimmed)) {
             return 'Email không hợp lệ';
           }
-          if (password && v.length < 8) return 'Mật khẩu cần ít nhất 8 ký tự';
-          if (type == TextInputType.phone && !RegExp(r'^0\d{9}$').hasMatch(v)) {
+          if (password && v!.length < 8) return 'Mật khẩu cần ít nhất 8 ký tự';
+          if (type == TextInputType.phone &&
+              !RegExp(r'^0\d{9}$').hasMatch(trimmed)) {
             return 'Số điện thoại gồm 10 chữ số';
           }
           return null;
@@ -343,11 +345,18 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           ),
           suffixIcon:
-              password && !widget.register && !widget.staff
+              password
                   ? IconButton(
                     tooltip: obscure ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
                     onPressed: () => setState(() => obscure = !obscure),
-                    icon: const FigmaAsset('13:61', 'IconEye', size: 18),
+                    icon:
+                        obscure
+                            ? const FigmaAsset('13:61', 'IconEye', size: 18)
+                            : const Icon(
+                              Icons.visibility_off_outlined,
+                              size: 18,
+                              color: ParkColors.muted,
+                            ),
                   )
                   : null,
         ),
@@ -361,10 +370,10 @@ class _AuthScreenState extends State<AuthScreen> {
       return;
     }
     final success = await widget.repository.authenticate(
-      _email.text,
+      _email.text.trim(),
       _password.text,
-      fullName: widget.register ? _name.text : null,
-      phone: _phone.text,
+      fullName: widget.register ? _name.text.trim() : null,
+      phone: _phone.text.trim(),
       staff: widget.staff,
     );
     if (!mounted) return;
@@ -582,14 +591,24 @@ class _AuthScreenState extends State<AuthScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed:
-                            () => runAction(
+                        onPressed: () {
+                          final mail = _email.text.trim();
+                          if (!RegExp(
+                            r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                          ).hasMatch(mail)) {
+                            showMessage(
                               context,
-                              () =>
-                                  widget.repository.resetPassword(_email.text),
-                              success:
-                                  'Nếu email hợp lệ, hướng dẫn khôi phục đã được gửi.',
-                            ),
+                              'Nhập địa chỉ email hợp lệ vào ô Email để khôi phục mật khẩu.',
+                            );
+                            return;
+                          }
+                          runAction(
+                            context,
+                            () => widget.repository.resetPassword(mail),
+                            success:
+                                'Nếu email hợp lệ, hướng dẫn khôi phục đã được gửi.',
+                          );
+                        },
                         child: const Txt(
                           'Quên mật khẩu?',
                           size: 13,

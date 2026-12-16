@@ -41,7 +41,7 @@ class Vehicle {
   final int version;
 }
 
-class ParkController extends ChangeNotifier {
+class ParkController extends ChangeNotifier with WidgetsBindingObserver {
   ParkController(
     this.backend, {
     this.monitorConnectivity = true,
@@ -60,7 +60,50 @@ class ParkController extends ChangeNotifier {
   final ParkingRepository backend;
   final PlateRecognitionService? plateService;
   final bool monitorConnectivity;
-  ParkingSnapshot snapshot = ParkingSnapshot.empty;
+  ParkingSnapshot _snapshot = ParkingSnapshot.empty;
+  ParkingSnapshot get snapshot => _snapshot;
+  set snapshot(ParkingSnapshot value) {
+    if (identical(_snapshot, value)) return;
+    _snapshot = value;
+    _invalidateDerivedCaches();
+  }
+
+  // Indexed caches derived from _snapshot + userId (avoids O(L*S) and O(B*L*S) work in build()).
+  String? _cacheUserId;
+  Json? _profileCache;
+  bool? _canStaffCache;
+  List<ParkingLot>? _lotsCache;
+  Map<String, ParkingLot>? _lotByIdCache;
+  Map<String, Json>? _slotByIdCache;
+  Map<String, List<Json>>? _slotsByLotCache;
+  List<ParkingLot>? _assignedLotsCache;
+  List<Vehicle>? _vehiclesCache;
+  Set<String>? _favoriteLotIdsCache;
+  List<Json>? _parkedCache;
+
+  void _invalidateDerivedCaches() {
+    _cacheUserId = null;
+    _profileCache = null;
+    _canStaffCache = null;
+    _lotsCache = null;
+    _lotByIdCache = null;
+    _slotByIdCache = null;
+    _slotsByLotCache = null;
+    _assignedLotsCache = null;
+    _vehiclesCache = null;
+    _favoriteLotIdsCache = null;
+    _parkedCache = null;
+  }
+
+  void _ensureCacheUser() {
+    if (_cacheUserId != userId) {
+      _invalidateDerivedCaches();
+      _cacheUserId = userId;
+    }
+  }
+
+  bool _appInBackground = false;
+  bool _observingLifecycle = false;
   List<PendingOperation> operations = [];
   List<Json> availabilityRows = [];
   String? selectedLotId, selectedSlotId, selectedBookingId, scannedQr;
@@ -75,39 +118,115 @@ class ParkController extends ChangeNotifier {
   String? get userId => backend.userId;
   bool get signedIn => userId != null;
   String get email => backend.email ?? '';
-  Json get profile =>
-      snapshot.rows('profiles').where((p) => p['id'] == userId).firstOrNull ??
-      {};
+  Json get profile {
+    _ensureCacheUser();
+    return _profileCache ??=
+        snapshot.rows('profiles').where((p) => p['id'] == userId).firstOrNull ??
+        const {};
+  }
+
   String get name => profile['name'] as String? ?? '';
-  bool get canStaff =>
-      profile['role'] == 'owner' ||
-      snapshot
-          .rows('memberships')
-          .any((m) => m['user_id'] == userId && m['active'] == true);
+  bool get canStaff {
+    _ensureCacheUser();
+    return _canStaffCache ??=
+        profile['role'] == 'owner' ||
+        snapshot
+            .rows('memberships')
+            .any((m) => m['user_id'] == userId && m['active'] == true);
+  }
+
   DateTime get startsAt =>
       DateTime(date.year, date.month, date.day, start.hour, start.minute);
   DateTime get endsAt =>
       DateTime(endDate.year, endDate.month, endDate.day, end.hour, end.minute);
   int get durationMinutes => endsAt.difference(startsAt).inMinutes;
-  List<ParkingLot> get lots =>
-      snapshot.rows('lots').map((l) {
-        final all = snapshot
-            .rows('slots')
-            .where((s) => s['lot_id'] == l['id'] && s['enabled'] == true);
-        final used = all.where((s) => s['occupied'] == true).length;
-        return ParkingLot(
-          l['id'] as String,
-          l['name'] as String,
-          l['area'] as String,
-          (all.length - used).clamp(0, all.length),
-          l['car_rate'] as int,
-          motorcycleRate: l['motorcycle_rate'] as int,
-          latitude: (l['latitude'] as num?)?.toDouble(),
-          longitude: (l['longitude'] as num?)?.toDouble(),
-        );
-      }).toList();
+
+  Map<String, List<Json>> get _slotsByLot {
+    _ensureCacheUser();
+    if (_slotsByLotCache != null) return _slotsByLotCache!;
+    final grouped = <String, List<Json>>{};
+    final byId = <String, Json>{};
+    for (final s in snapshot.rows('slots')) {
+      final lotId = s['lot_id'] as String?;
+      final slotId = s['id'] as String?;
+      if (lotId != null) (grouped[lotId] ??= <Json>[]).add(s);
+      if (slotId != null) byId[slotId] = s;
+    }
+    _slotByIdCache = byId;
+    return _slotsByLotCache = grouped;
+  }
+
+  Json? slotById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    _slotsByLot;
+    return _slotByIdCache?[id];
+  }
+
+  List<ParkingLot> get lots {
+    _ensureCacheUser();
+    if (_lotsCache != null) return _lotsCache!;
+    final byLot = _slotsByLot;
+    final list = <ParkingLot>[];
+    final byId = <String, ParkingLot>{};
+    for (final l in snapshot.rows('lots')) {
+      final id = l['id'] as String;
+      final lotSlots = byLot[id] ?? const <Json>[];
+      var enabledCount = 0;
+      var usedCount = 0;
+      for (final s in lotSlots) {
+        if (s['enabled'] == true) {
+          enabledCount++;
+          if (s['occupied'] == true) usedCount++;
+        }
+      }
+      final item = ParkingLot(
+        id,
+        l['name'] as String? ?? '',
+        l['area'] as String? ?? '',
+        (enabledCount - usedCount).clamp(0, enabledCount),
+        (l['car_rate'] as num?)?.toInt() ?? 0,
+        motorcycleRate: (l['motorcycle_rate'] as num?)?.toInt() ?? 0,
+        latitude: (l['latitude'] as num?)?.toDouble(),
+        longitude: (l['longitude'] as num?)?.toDouble(),
+      );
+      list.add(item);
+      byId[id] = item;
+    }
+    _lotByIdCache = byId;
+    return _lotsCache = List<ParkingLot>.unmodifiable(list);
+  }
+
+  ParkingLot? lotById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    lots;
+    return _lotByIdCache?[id];
+  }
+
+  List<ParkingLot> get assignedLots {
+    _ensureCacheUser();
+    if (_assignedLotsCache != null) return _assignedLotsCache!;
+    final uid = userId;
+    if (uid == null) return _assignedLotsCache = const [];
+    final allowedIds = <String>{};
+    for (final m in snapshot.rows('memberships')) {
+      if (m['user_id'] == uid && m['active'] == true) {
+        final lotId = m['lot_id'] as String?;
+        if (lotId != null) allowedIds.add(lotId);
+      }
+    }
+    for (final r in snapshot.rows('lots')) {
+      if (r['owner_id'] == uid) {
+        final lotId = r['id'] as String?;
+        if (lotId != null) allowedIds.add(lotId);
+      }
+    }
+    return _assignedLotsCache = List<ParkingLot>.unmodifiable(
+      lots.where((l) => allowedIds.contains(l.id)),
+    );
+  }
+
   ParkingLot get lot =>
-      lots.where((l) => l.id == selectedLotId).firstOrNull ??
+      lotById(selectedLotId) ??
       (lots.firstOrNull ?? const ParkingLot('', 'Chưa có bãi đỗ', '', 0, 0));
   set lot(ParkingLot value) {
     selectedLotId = value.id;
@@ -119,7 +238,7 @@ class ParkController extends ChangeNotifier {
   List<Json> get slots =>
       availabilityRows.isNotEmpty
           ? availabilityRows
-          : snapshot.rows('slots').where((s) => s['lot_id'] == lot.id).toList();
+          : (_slotsByLot[lot.id] ?? const <Json>[]);
   String get slot =>
       slots.where((s) => s['id'] == selectedSlotId).firstOrNull?['code']
           as String? ??
@@ -159,27 +278,39 @@ class ParkController extends ChangeNotifier {
         .toSet();
   }
 
-  List<Vehicle> get vehicles =>
+  List<Vehicle> get vehicles {
+    _ensureCacheUser();
+    return _vehiclesCache ??= List<Vehicle>.unmodifiable(
       snapshot
           .rows('vehicles')
           .where((v) => v['user_id'] == userId && v['deleted'] != true)
           .map(
             (v) => Vehicle(
               v['id'] as String,
-              v['label'] as String,
-              v['plate'] as String,
-              kind: v['kind'] as String,
+              v['label'] as String? ?? '',
+              v['plate'] as String? ?? '',
+              kind: v['kind'] as String? ?? 'car',
               isDefault: v['is_default'] == true,
-              version: v['version'] as int,
+              version: (v['version'] as num?)?.toInt() ?? 0,
             ),
-          )
-          .toList();
+          ),
+    );
+  }
+
   String? selectedVehicleId;
-  Vehicle get vehicle =>
-      vehicles.where((v) => v.id == selectedVehicleId).firstOrNull ??
-      vehicles.where((v) => v.isDefault).firstOrNull ??
-      vehicles.firstOrNull ??
-      const Vehicle('', 'Chưa có phương tiện', '');
+  Vehicle get vehicle {
+    final list = vehicles;
+    if (list.isEmpty) return const Vehicle('', 'Chưa có phương tiện', '');
+    if (selectedVehicleId != null) {
+      for (final v in list) {
+        if (v.id == selectedVehicleId) return v;
+      }
+    }
+    for (final v in list) {
+      if (v.isDefault) return v;
+    }
+    return list.first;
+  }
   int get total =>
       durationMinutes <= 0
           ? 0
@@ -222,22 +353,65 @@ class ParkController extends ChangeNotifier {
   List<Json> get notifications => snapshot.rows('notifications');
   Future<Json> reportIncident(String lotId, String? bookingId, String category, String description) =>
       backend.reportIncident(lotId, bookingId, category, description);
-  List<Json> get parked =>
-      bookings.where((b) => b['status'] == 'parked').toList();
-  String get freshness =>
-      online
-          ? 'Đã kết nối · ${snapshot.data['server_time'] ?? ''}'
-          : 'Ngoại tuyến · dữ liệu đã lưu có thể thay đổi';
+  Future<Json> analyzeIncidentImage({
+    required String imageBase64,
+    required String mimeType,
+    String? note,
+    String? lotName,
+  }) => backend.analyzeIncidentImage(
+    imageBase64: imageBase64,
+    mimeType: mimeType,
+    note: note,
+    lotName: lotName,
+  );
+  Future<Json> askCustomerAssistant({
+    required String message,
+    String? previousInteractionId,
+    double? latitude,
+    double? longitude,
+  }) => backend.askCustomerAssistant(
+    message: message,
+    previousInteractionId: previousInteractionId,
+    latitude: latitude,
+    longitude: longitude,
+  );
+  List<Json> get parked {
+    _ensureCacheUser();
+    return _parkedCache ??= List<Json>.unmodifiable(
+      bookings.where((b) => b['status'] == 'parked'),
+    );
+  }
+  String get freshness {
+    if (!online) return 'Ngoại tuyến · dữ liệu đã lưu có thể thay đổi';
+    final synced = displayTime(snapshot.data['server_time'] as String?);
+    return synced.isEmpty ? 'Đã kết nối' : 'Đã kết nối · cập nhật $synced';
+  }
   void update(VoidCallback change) {
     change();
     notifyListeners();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final wasBg = _appInBackground;
+    _appInBackground =
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached;
+    if (wasBg && !_appInBackground && signedIn) {
+      unawaited(refresh());
+    }
+  }
+
   Future<void> initialize() async {
     _lastUserId = userId;
     try {
-      snapshot = await backend.cachedSnapshot() ?? ParkingSnapshot.empty;
-      operations = await backend.pending();
+      final results = await Future.wait<dynamic>([
+        backend.cachedSnapshot(),
+        backend.pending(),
+      ]);
+      snapshot = (results[0] as ParkingSnapshot?) ?? ParkingSnapshot.empty;
+      operations = results[1] as List<PendingOperation>;
       _notify();
     } catch (e) {
       error = 'Không mở được bộ nhớ cục bộ: $e';
@@ -270,15 +444,16 @@ class ParkController extends ChangeNotifier {
       }),
     );
     if (monitorConnectivity) {
+      WidgetsBinding.instance.addObserver(this);
+      _observingLifecycle = true;
       _subscriptions.add(
         Connectivity().onConnectivityChanged.listen((_) {
-          unawaited(refresh());
+          if (!_appInBackground && signedIn) unawaited(refresh());
         }),
       );
-      _timer = Timer.periodic(
-        const Duration(seconds: 20),
-        (_) => unawaited(refresh()),
-      );
+      _timer = Timer.periodic(const Duration(seconds: 45), (_) {
+        if (!_appInBackground && signedIn) unawaited(refresh());
+      });
     }
     backend.subscribe();
     await refresh();
@@ -297,7 +472,9 @@ class ParkController extends ChangeNotifier {
       online = true;
       error = null;
       operations = await backend.pending();
-      if (lot.id.isNotEmpty) await loadAvailability();
+      if (lot.id.isNotEmpty && availabilityRows.isNotEmpty) {
+        await loadAvailability(notify: false);
+      }
     } catch (e) {
       online = false;
       error = e.toString();
@@ -306,7 +483,7 @@ class ParkController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> loadAvailability() async {
+  Future<void> loadAvailability({bool notify = true}) async {
     final id = lot.id;
     if (id.isEmpty || !endsAt.isAfter(startsAt)) return;
     final startTime = startsAt, endTime = endsAt;
@@ -322,7 +499,7 @@ class ParkController extends ChangeNotifier {
             )) {
           selectedSlotId = null;
         }
-        // Persist availability with the scoped snapshot for offline reading.
+        // Attach availability metadata to the active snapshot in memory.
         snapshot = ParkingSnapshot({
           ...snapshot.data,
           'availability': next,
@@ -334,7 +511,7 @@ class ParkController extends ChangeNotifier {
     } catch (_) {
       /* Cache remains visibly stale; server still decides booking. */
     }
-    _notify();
+    if (notify) _notify();
   }
 
   Future<bool> authenticate(
@@ -454,8 +631,14 @@ class ParkController extends ChangeNotifier {
   }
 
   Future<void> markNotificationsRead() => _queue('notifications.read', {});
-  bool isFavorite(String lotId) =>
-      snapshot.rows('favorites').any((f) => f['lot_id'] == lotId);
+  bool isFavorite(String lotId) {
+    _ensureCacheUser();
+    _favoriteLotIdsCache ??= {
+      for (final f in snapshot.rows('favorites'))
+        if (f['lot_id'] is String) f['lot_id'] as String,
+    };
+    return _favoriteLotIdsCache!.contains(lotId);
+  }
   Future<void> toggleFavorite(String lotId) async {
     await backend.execute(const Uuid().v4(), 'favorite.set', {
       'lot_id': lotId,
@@ -474,13 +657,20 @@ class ParkController extends ChangeNotifier {
 
   Future<void> openTicket(String qr) async {
     final identity = TicketIdentity.parse(qr);
-    await refresh();
-    final found =
+    Json? findLocal() =>
         bookings
             .where(
               (b) => b['id'] == identity.id && b['qr_token'] == identity.token,
             )
             .firstOrNull;
+    var found = findLocal();
+    if (found == null) {
+      await refresh();
+      found = findLocal();
+    } else if (online) {
+      // Refresh in background to keep version/status fresh without blocking QR UI.
+      unawaited(refresh());
+    }
     if (found == null) {
       throw const ParkFailure(
         'Vé chưa có trong dữ liệu được cấp quyền. Kết nối mạng để tải vé.',
@@ -592,6 +782,10 @@ class ParkController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (_observingLifecycle) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observingLifecycle = false;
+    }
     _timer?.cancel();
     _debounce?.cancel();
     for (final s in _subscriptions) {
@@ -602,11 +796,28 @@ class ParkController extends ChangeNotifier {
   }
 }
 
+final _moneyPattern = RegExp(r'(\d)(?=(\d{3})+(?!\d))');
+
 String money(int amount) =>
-    '${amount.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}đ';
+    '${amount.toString().replaceAllMapped(_moneyPattern, (m) => '${m[1]}.')}đ';
 String clock(TimeOfDay t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-String displayDate(DateTime t) => '${t.day}/${t.month}/${t.year}';
+String displayDate(DateTime t) =>
+    '${t.day.toString().padLeft(2, '0')}/${t.month.toString().padLeft(2, '0')}/${t.year}';
+String displayDateTime(String? raw) {
+  if (raw == null || raw.isEmpty) return '';
+  final dt = DateTime.tryParse(raw)?.toLocal();
+  if (dt == null) return raw;
+  return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} '
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+}
+
+String displayTime(String? raw) {
+  if (raw == null || raw.isEmpty) return '';
+  final dt = DateTime.tryParse(raw)?.toLocal();
+  if (dt == null) return '';
+  return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}';
+}
 String statusLabel(String s) =>
     const {
       'confirmed': 'Đã xác nhận',
