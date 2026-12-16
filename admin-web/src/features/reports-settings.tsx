@@ -1,27 +1,127 @@
-import { useState } from "react";
-import { Panel, PageHeading, Metric, Button, Empty } from "../components/ui";
+import { useMemo, useState } from "react";
+import {
+  Panel,
+  PageHeading,
+  Metric,
+  Button,
+  Empty,
+  Dialog,
+  Badge,
+} from "../components/ui";
 import { LiveBars } from "../components/live-charts";
 import { useAdmin, exportCsv } from "../data/store";
-import { localDate, money } from "../data/models";
+import { localDate, money, shifts } from "../data/models";
 import type { Pricing } from "../data/models";
+
+const SHIFT_DEFS = [
+  { key: "morning", label: shifts.morning, window: "06:00 – 13:59" },
+  { key: "afternoon", label: shifts.afternoon, window: "14:00 – 21:59" },
+  { key: "night", label: shifts.night, window: "22:00 – 05:59" },
+] as const;
+
+function classifyShift(paidAt: string): "morning" | "afternoon" | "night" {
+  const hour = new Date(paidAt).getHours();
+  if (hour >= 6 && hour < 14) return "morning";
+  if (hour >= 14 && hour < 22) return "afternoon";
+  return "night";
+}
 
 export function ReportsPage() {
   const { data } = useAdmin(),
-    [month, setMonth] = useState(localDate().slice(0, 7));
-  const paid = data.payments.filter((p) =>
-      localDate(p.paidAt).startsWith(month),
-    ),
-    revenue = paid.reduce((n, p) => n + p.amount, 0);
-  const ranking = data.lots
-    .map((l) => ({
-      label: l.name,
-      value: paid
-        .filter((p) =>
-          data.bookings.some((b) => b.id === p.bookingId && b.lotId === l.id),
+    [month, setMonth] = useState(() => localDate().slice(0, 7)),
+    [shiftDate, setShiftDate] = useState(() => localDate()),
+    [shiftLotId, setShiftLotId] = useState(""),
+    [handoverOpen, setHandoverOpen] = useState(false);
+
+  const { paid, revenue, dailyPoints, ranking, shiftSummary } = useMemo(() => {
+    const lotIdByBookingId = new Map<string, string>();
+    for (const b of data.bookings) lotIdByBookingId.set(b.id, b.lotId);
+
+    const daysInMonth = new Date(
+      Number(month.slice(0, 4)),
+      Number(month.slice(5, 7)),
+      0,
+    ).getDate();
+    const dailyTotals = new Array<number>(daysInMonth).fill(0);
+    const revenueByLot = new Map<string, number>();
+    const monthPaid = [];
+    let totalRevenue = 0;
+
+    const shiftTotals = {
+      morning: { count: 0, revenue: 0 },
+      afternoon: { count: 0, revenue: 0 },
+      night: { count: 0, revenue: 0 },
+    };
+
+    for (const p of data.payments) {
+      const paidDate = localDate(p.paidAt);
+      const lotId = lotIdByBookingId.get(p.bookingId);
+      if (paidDate === shiftDate && (!shiftLotId || lotId === shiftLotId)) {
+        const sKey = classifyShift(p.paidAt);
+        shiftTotals[sKey].count += 1;
+        shiftTotals[sKey].revenue += p.amount;
+      }
+      if (!paidDate.startsWith(month)) continue;
+      monthPaid.push(p);
+      totalRevenue += p.amount;
+      const dayIdx = Number(paidDate.slice(8, 10)) - 1;
+      if (dayIdx >= 0 && dayIdx < daysInMonth) {
+        dailyTotals[dayIdx] += p.amount;
+      }
+      if (lotId) {
+        revenueByLot.set(lotId, (revenueByLot.get(lotId) ?? 0) + p.amount);
+      }
+    }
+
+    const points = dailyTotals.map((value, i) => ({
+      label: String(i + 1),
+      value,
+    }));
+    const lotRanking = data.lots
+      .map((l) => ({
+        id: l.id,
+        label: l.name,
+        value: revenueByLot.get(l.id) ?? 0,
+      }))
+      .sort((a, b) => b.value - a.value);
+
+    const shiftRows = SHIFT_DEFS.map((def) => {
+      const assignedStaff = data.staff
+        .filter(
+          (s) =>
+            s.active &&
+            s.shift === def.key &&
+            (!shiftLotId || s.lotId === shiftLotId),
         )
-        .reduce((n, p) => n + p.amount, 0),
-    }))
-    .sort((a, b) => b.value - a.value);
+        .map((s) => s.name);
+      const stat = shiftTotals[def.key];
+      return {
+        ...def,
+        staffNames: assignedStaff,
+        transactions: stat.count,
+        revenue: stat.revenue,
+        average: stat.count ? Math.round(stat.revenue / stat.count) : 0,
+      };
+    });
+    const shiftDayTransactions = shiftRows.reduce(
+      (sum, r) => sum + r.transactions,
+      0,
+    );
+    const shiftDayRevenue = shiftRows.reduce((sum, r) => sum + r.revenue, 0);
+
+    return {
+      paid: monthPaid,
+      revenue: totalRevenue,
+      dailyPoints: points,
+      ranking: lotRanking,
+      shiftSummary: {
+        rows: shiftRows,
+        totalTransactions: shiftDayTransactions,
+        totalRevenue: shiftDayRevenue,
+      },
+    };
+  }, [data.bookings, data.lots, data.payments, data.staff, month, shiftDate, shiftLotId]);
+
   return (
     <>
       <PageHeading
@@ -75,23 +175,7 @@ export function ReportsPage() {
       <div className="report-charts">
         <Panel className="revenue-panel">
           <h2>Doanh thu theo ngày</h2>
-          <LiveBars
-            points={Array.from(
-              {
-                length: new Date(
-                  Number(month.slice(0, 4)),
-                  Number(month.slice(5, 7)),
-                  0,
-                ).getDate(),
-              },
-              (_, i) => ({
-                label: String(i + 1),
-                value: paid
-                  .filter((p) => new Date(p.paidAt).getDate() === i + 1)
-                  .reduce((n, p) => n + p.amount, 0),
-              }),
-            )}
-          />
+          <LiveBars points={dailyPoints} />
         </Panel>
         <Panel className="payment-panel">
           <h2>Phương thức thanh toán</h2>
@@ -100,11 +184,141 @@ export function ReportsPage() {
           </p>
         </Panel>
       </div>
+      <Panel className="reconciliation-panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Đối soát ca thu ngân</h2>
+            <p>
+              Tổng hợp tiền mặt bàn giao theo ca Sáng / Chiều / Đêm từ các giao
+              dịch đã xác nhận.
+            </p>
+          </div>
+          <div className="reconciliation-actions">
+            <Button
+              type="button"
+              secondary
+              onClick={() =>
+                exportCsv(
+                  `smartpark-doi-soat-ca-${shiftDate}.csv`,
+                  [
+                    "Ngày",
+                    "Bãi đỗ",
+                    "Ca làm việc",
+                    "Khung giờ",
+                    "Nhân viên phân ca",
+                    "Số lượt thu",
+                    "Tiền mặt bàn giao (VND)",
+                  ],
+                  shiftSummary.rows.map((r) => [
+                    shiftDate,
+                    shiftLotId ? data.lotNames[shiftLotId] ?? "" : "Tất cả bãi",
+                    r.label,
+                    r.window,
+                    r.staffNames.join(", ") || "Chưa phân công",
+                    r.transactions,
+                    r.revenue,
+                  ]),
+                )
+              }
+            >
+              Xuất CSV đối soát ca
+            </Button>
+            <Button type="button" onClick={() => setHandoverOpen(true)}>
+              In phiếu bàn giao
+            </Button>
+          </div>
+        </div>
+        <div className="reconciliation-filters">
+          <label>
+            Ngày đối soát
+            <input
+              aria-label="Ngày đối soát ca"
+              type="date"
+              value={shiftDate}
+              onChange={(e) => setShiftDate(e.target.value)}
+            />
+          </label>
+          <label>
+            Bãi đỗ
+            <select
+              aria-label="Bãi đỗ đối soát ca"
+              value={shiftLotId}
+              onChange={(e) => setShiftLotId(e.target.value)}
+            >
+              <option value="">Tất cả bãi</option>
+              {data.lots.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>CA LÀM VIỆC</th>
+                <th>KHUNG GIỜ</th>
+                <th>NHÂN VIÊN PHÂN CA</th>
+                <th>SỐ LƯỢT THU</th>
+                <th>TIỀN MẶT BÀN GIAO</th>
+                <th>TRUNG BÌNH / LƯỢT</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shiftSummary.rows.map((row) => (
+                <tr key={row.key}>
+                  <td>
+                    <strong>{row.label}</strong>
+                  </td>
+                  <td>{row.window}</td>
+                  <td>
+                    {row.staffNames.length ? (
+                      row.staffNames.join(", ")
+                    ) : (
+                      <Badge tone="gray">Chưa phân công</Badge>
+                    )}
+                  </td>
+                  <td>{row.transactions}</td>
+                  <td>
+                    <strong>{money(row.revenue)}</strong>
+                  </td>
+                  <td>{money(row.average)}</td>
+                </tr>
+              ))}
+              <tr className="reconciliation-total-row">
+                <td colSpan={3}>
+                  <strong>Tổng cộng ngày {shiftDate}</strong>
+                </td>
+                <td>
+                  <strong>{shiftSummary.totalTransactions}</strong>
+                </td>
+                <td>
+                  <strong>{money(shiftSummary.totalRevenue)}</strong>
+                </td>
+                <td>
+                  <strong>
+                    {money(
+                      shiftSummary.totalTransactions
+                        ? Math.round(
+                            shiftSummary.totalRevenue /
+                              shiftSummary.totalTransactions,
+                          )
+                        : 0,
+                    )}
+                  </strong>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Panel>
       <Panel>
         <h2>Doanh thu theo bãi</h2>
         {ranking.length ? (
           ranking.map((l, i) => (
-            <div className="rank-card" key={l.label}>
+            <div className="rank-card" key={l.id}>
               <b>{i + 1}</b>
               <strong>{l.label}</strong>
               <span>{money(l.value)}</span>
@@ -114,6 +328,51 @@ export function ReportsPage() {
           <Empty message="Chưa có bãi đỗ." />
         )}
       </Panel>
+      {handoverOpen && (
+        <Dialog
+          title={`Phiếu bàn giao ca · ${shiftDate}`}
+          onClose={() => setHandoverOpen(false)}
+          footer={
+            <>
+              <Button secondary onClick={() => setHandoverOpen(false)}>
+                Đóng
+              </Button>
+              <Button onClick={() => window.print()}>In phiếu</Button>
+            </>
+          }
+        >
+          <p>
+            <strong>Phạm vi:</strong>{" "}
+            {shiftLotId ? data.lotNames[shiftLotId] : "Tất cả bãi thuộc quyền quản lý"}
+          </p>
+          <ul className="handover-list">
+            {shiftSummary.rows.map((r) => (
+              <li key={r.key}>
+                <strong>
+                  {r.label} ({r.window}):
+                </strong>{" "}
+                {r.transactions} lượt · <b>{money(r.revenue)}</b> (NV:{" "}
+                {r.staffNames.join(", ") || "Chưa phân công"})
+              </li>
+            ))}
+          </ul>
+          <p>
+            <strong>Tổng tiền mặt bàn giao trong ngày:</strong>{" "}
+            {money(shiftSummary.totalRevenue)} ({shiftSummary.totalTransactions}{" "}
+            giao dịch)
+          </p>
+          <div className="handover-signatures">
+            <div>
+              <strong>Nhân viên giao ca</strong>
+              <small>(Ký, ghi rõ họ tên)</small>
+            </div>
+            <div>
+              <strong>Chủ bãi / Quản lý xác nhận</strong>
+              <small>(Ký, ghi rõ họ tên)</small>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }

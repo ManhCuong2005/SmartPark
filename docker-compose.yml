@@ -1,17 +1,21 @@
-# Docker Compose cho môi trường phát triển Supabase Cục bộ (Local Dev)
-version: '3.8'
-
+# Docker Compose cho môi trường phát triển PostgreSQL + PostgREST cục bộ (đồng bộ PG 17 với Supabase Cloud)
 services:
   db:
-    image: supabase/postgres:15.1.0.117
+    image: postgres:17
     container_name: smartpark-supabase-db
     ports:
       - "54322:5432"
     environment:
-      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
       POSTGRES_DB: postgres
     volumes:
-      - ./supabase/migrations:/docker-entrypoint-initdb.d:ro
+      - smartpark_pgdata:/var/lib/postgresql/data
+      - ./supabase/tests/bootstrap.sql:/docker-entrypoint-initdb.d/00_bootstrap.sql:ro
+      - ./supabase/migrations/202610280001_smartpark.sql:/docker-entrypoint-initdb.d/01_smartpark.sql:ro
+      - ./supabase/migrations/202610280002_reservation_hardening.sql:/docker-entrypoint-initdb.d/02_reservation_hardening.sql:ro
+      - ./supabase/migrations/202610280003_fix_booking_flow_and_availability.sql:/docker-entrypoint-initdb.d/03_fix_booking_flow_and_availability.sql:ro
+      - ./supabase/migrations/202610280004_incident_reports.sql:/docker-entrypoint-initdb.d/04_incident_reports.sql:ro
+      - ./supabase/migrations/202610280005_optimization_hardening.sql:/docker-entrypoint-initdb.d/05_optimization_hardening.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -19,7 +23,7 @@ services:
       retries: 5
 
   rest:
-    image: postgrest/postgrest:v11.2.0
+    image: postgrest/postgrest:v12.2.3
     container_name: smartpark-postgrest
     depends_on:
       db:
@@ -27,8 +31,12 @@ services:
     ports:
       - "3000:3000"
     environment:
-      PGRST_DB_URI: postgres://postgres:postgrespassword@db:5432/postgres
+      PGRST_DB_URI: postgres://postgres:${POSTGRES_PASSWORD:-postgrespassword}@db:5432/postgres
       PGRST_DB_SCHEMAS: public
       PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${PGRST_JWT_SECRET:-local-dev-jwt-secret-change-in-production-32chars}
       PGRST_OPENAPI_SERVER_PROXY_URI: http://localhost:3000
+
+volumes:
+  smartpark_pgdata:
 

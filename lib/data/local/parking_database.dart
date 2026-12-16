@@ -31,11 +31,17 @@ class ParkingDatabase extends GeneratedDatabase {
       );
     },
   );
-  Future<void> saveSnapshot(String userId, ParkingSnapshot snapshot) =>
-      customStatement('INSERT OR REPLACE INTO snapshots VALUES (?,?)', [
-        userId,
-        jsonEncode(snapshot.data),
-      ]);
+  final Map<String, String> _lastSavedSnapshotJson = {};
+
+  Future<void> saveSnapshot(String userId, ParkingSnapshot snapshot) async {
+    final encoded = jsonEncode(snapshot.data);
+    if (_lastSavedSnapshotJson[userId] == encoded) return;
+    await customStatement('INSERT OR REPLACE INTO snapshots VALUES (?,?)', [
+      userId,
+      encoded,
+    ]);
+    _lastSavedSnapshotJson[userId] = encoded;
+  }
   Future<ParkingSnapshot?> snapshot(String userId) async {
     final rows =
         await customSelect(
@@ -108,8 +114,9 @@ class ParkingDatabase extends GeneratedDatabase {
     "UPDATE outbox SET state='pending',next_attempt=NULL,error=NULL WHERE id=? AND user_id=?",
     [id, userId],
   );
-  Future<void> clearUser(String userId) async {
+  Future<void> clearUser(String userId) => transaction(() async {
+    _lastSavedSnapshotJson.remove(userId);
     await customStatement('DELETE FROM snapshots WHERE user_id=?', [userId]);
     await customStatement('DELETE FROM outbox WHERE user_id=?', [userId]);
-  }
+  });
 }

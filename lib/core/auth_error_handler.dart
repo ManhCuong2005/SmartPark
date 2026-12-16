@@ -13,6 +13,13 @@ enum AuthOperation {
 }
 
 abstract final class AuthErrorHandler {
+  static final _emailRateLimitPattern = RegExp(
+    r'(email|mail).*(rate limit|too many)|rate limit.*(email|mail)',
+  );
+  static final _emailExistsPattern = RegExp(
+    r'already (registered|exists)|user already registered',
+  );
+
   static String message(
     Object error, {
     AuthOperation operation = AuthOperation.unknown,
@@ -32,9 +39,7 @@ abstract final class AuthErrorHandler {
 
     if (code == 'over_email_send_rate_limit' ||
         (sendsEmail && status == '429') ||
-        RegExp(
-          r'(email|mail).*(rate limit|too many)|rate limit.*(email|mail)',
-        ).hasMatch('$code $text')) {
+        _emailRateLimitPattern.hasMatch('$code $text')) {
       return 'Bạn đã yêu cầu gửi email quá nhiều lần. Vui lòng chờ một khoảng thời gian trước khi thử lại. Hãy kiểm tra cả hộp thư rác trước khi yêu cầu gửi lại.';
     }
     if (code == 'invalid_credentials' ||
@@ -46,9 +51,7 @@ abstract final class AuthErrorHandler {
     }
     if (code == 'email_exists' ||
         code == 'user_already_exists' ||
-        RegExp(
-          r'already (registered|exists)|user already registered',
-        ).hasMatch(text)) {
+        _emailExistsPattern.hasMatch(text)) {
       return 'Email này đã được đăng ký. Hãy đăng nhập hoặc dùng chức năng quên mật khẩu.';
     }
     if (code == 'invalid_email' ||

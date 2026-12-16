@@ -41,7 +41,7 @@ class VietQrHelper {
     // 62: Additional Data Field Template (Nội dung chuyển khoản)
     final f62 = tlv('62', tlv('08', description.trim()));
 
-    final payloadWithoutCrc = '$f00$f01$f38$f53$f54$f58$f62' + '6304';
+    final payloadWithoutCrc = '$f00$f01$f38$f53$f54$f58$f62' '6304';
 
     // Tính mã kiểm tra CRC-16/CCITT-FALSE
     int crc = 0xFFFF;

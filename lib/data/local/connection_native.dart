@@ -8,5 +8,10 @@ QueryExecutor openLocalDatabase() => LazyDatabase(() async {
   final directory = await getApplicationSupportDirectory();
   return NativeDatabase.createInBackground(
     File(p.join(directory.path, 'smartpark.sqlite')),
+    setup: (db) {
+      db.execute('PRAGMA journal_mode = WAL;');
+      db.execute('PRAGMA synchronous = NORMAL;');
+      db.execute('PRAGMA temp_store = MEMORY;');
+    },
   );
 });

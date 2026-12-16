@@ -2,6 +2,17 @@ import 'package:flutter/material.dart';
 import 'park_controller.dart';
 import '../shared/widgets/park_widgets.dart';
 
+const _operationLabels = {
+  'staff.check_in': 'Check-in xe vào bãi',
+  'staff.check_out': 'Check-out & thu phí',
+  'vehicle.save': 'Lưu phương tiện',
+  'notifications.read': 'Đánh dấu đã đọc thông báo',
+  'booking.create': 'Đặt chỗ mới',
+  'booking.cancel': 'Hủy đặt chỗ',
+  'favorite.set': 'Cập nhật bãi yêu thích',
+  'profile.update': 'Cập nhật hồ sơ',
+};
+
 class SyncQueueScreen extends StatelessWidget {
   const SyncQueueScreen({super.key, required this.repository});
   final ParkController repository;
@@ -31,7 +42,7 @@ class SyncQueueScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          op.kind,
+                          _operationLabels[op.kind] ?? op.kind,
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         Text(

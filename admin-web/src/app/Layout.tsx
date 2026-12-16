@@ -1,7 +1,13 @@
-﻿import { useState } from "react";
+import { lazy, Suspense, useDeferredValue, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Asset, Dialog, Button, FrameContext } from "../components/ui";
 import { useAdmin } from "../data/store";
+
+const AdminAiDrawer = lazy(() =>
+  import("../components/ai-assistant").then((m) => ({
+    default: m.AdminAiDrawer,
+  })),
+);
 export const nav = [
   { path: "/", label: "Tổng quan", icon: "IconHome", frame: "30:5" },
   {
@@ -12,7 +18,8 @@ export const nav = [
   },
   { path: "/bookings", label: "Đặt chỗ", icon: "IconTicket", frame: "30:382" },
   { path: "/staff", label: "Nhân viên", icon: "IconUsers", frame: "30:553" },
-  { path: "/incidents", label: "Sự cố tại bãi", icon: "IconUsers", frame: "30:553" },
+  { path: "/incidents", label: "Sự cố tại bãi", icon: "IconInfo", frame: "30:553" },
+  { path: "/gate", label: "Camera làn xe", icon: "IconCar1", frame: "30:382" },
   {
     path: "/reports",
     label: "Báo cáo doanh thu",
@@ -26,53 +33,113 @@ export const nav = [
     frame: "30:894",
   },
 ];
+
+function GlobalSearch() {
+  const navigate = useNavigate(),
+    { data } = useAdmin(),
+    [search, setSearch] = useState(""),
+    deferred = useDeferredValue(search);
+  const q = deferred.toLocaleLowerCase("vi").trim();
+  const hits = useMemo(() => {
+    if (!q) return [];
+    const results: { label: string; kind: string; path: string }[] = [];
+    for (const l of data.lots) {
+      if ((l.name + " " + l.area).toLocaleLowerCase("vi").includes(q)) {
+        results.push({
+          label: l.name,
+          kind: "Bãi đỗ",
+          path: "/parking?q=" + encodeURIComponent(l.name),
+        });
+        if (results.length >= 3) break;
+      }
+    }
+    let bookingHits = 0;
+    for (const b of data.bookings) {
+      if (
+        (b.id + " " + b.customer + " " + b.plate)
+          .toLocaleLowerCase("vi")
+          .includes(q)
+      ) {
+        results.push({
+          label: `${b.id} · ${b.customer}`,
+          kind: "Đặt chỗ",
+          path: "/bookings?q=" + encodeURIComponent(b.id),
+        });
+        if (++bookingHits >= 3) break;
+      }
+    }
+    let staffHits = 0;
+    for (const s of data.staff) {
+      if ((s.name + " " + s.id).toLocaleLowerCase("vi").includes(q)) {
+        results.push({
+          label: s.name,
+          kind: "Nhân viên",
+          path: "/staff?q=" + encodeURIComponent(s.name),
+        });
+        if (++staffHits >= 3) break;
+      }
+    }
+    return results;
+  }, [q, data.lots, data.bookings, data.staff]);
+
+  return (
+    <div className="global-search">
+      <Asset name="IconSearch" />
+      <input
+        aria-label="Tìm kiếm toàn hệ thống"
+        placeholder="Tìm bãi đỗ, đặt chỗ, nhân viên..."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setSearch("");
+        }}
+      />
+      {q && (
+        <div className="global-results">
+          {hits.length ? (
+            hits.map((h) => (
+              <button
+                key={h.path}
+                onClick={() => {
+                  navigate(h.path);
+                  setSearch("");
+                }}
+              >
+                <span>{h.label}</span>
+                <small>{h.kind}</small>
+              </button>
+            ))
+          ) : (
+            <p>Không tìm thấy kết quả.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Layout() {
-  const { pathname, search: routeSearch } = useLocation(),
+  const { pathname } = useLocation(),
     navigate = useNavigate(),
     { data, refresh, signOut, profile, online, lastUpdated } = useAdmin();
   const [mobile, setMobile] = useState(false),
     [help, setHelp] = useState(false),
     [notifications, setNotifications] = useState(false),
     [account, setAccount] = useState(false),
-    [search, setSearch] = useState("");
+    [aiOpen, setAiOpen] = useState(false);
   const frame = nav.find((n) => n.path === pathname)?.frame ?? "30:5";
-  const q = search.toLocaleLowerCase("vi").trim();
-  const hits = q
-    ? [
-        ...data.lots
-          .filter((l) =>
-            (l.name + " " + l.area).toLocaleLowerCase("vi").includes(q),
-          )
-          .slice(0, 3)
-          .map((l) => ({
-            label: l.name,
-            kind: "Bãi đỗ",
-            path: "/parking?q=" + encodeURIComponent(l.name),
-          })),
-        ...data.bookings
-          .filter((b) =>
-            (b.id + " " + b.customer + " " + b.plate)
-              .toLocaleLowerCase("vi")
-              .includes(q),
-          )
-          .slice(0, 3)
-          .map((b) => ({
-            label: `${b.id} · ${b.customer}`,
-            kind: "Đặt chỗ",
-            path: "/bookings?q=" + encodeURIComponent(b.id),
-          })),
-        ...data.staff
-          .filter((s) =>
-            (s.name + " " + s.id).toLocaleLowerCase("vi").includes(q),
-          )
-          .slice(0, 3)
-          .map((s) => ({
-            label: s.name,
-            kind: "Nhân viên",
-            path: "/staff?q=" + encodeURIComponent(s.name),
-          })),
-      ]
-    : [];
+  const ownerName = String(profile.name ?? "").trim() || "Admin SmartPark";
+  const ownerInitials =
+    ownerName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? "")
+      .join("") || "AD";
+  const pendingBookings = useMemo(
+    () => data.bookings.filter((b) => b.status === "Đã xác nhận").length,
+    [data.bookings],
+  );
   return (
     <FrameContext.Provider value={frame}>
       <div className="admin-app">
@@ -112,7 +179,16 @@ export function Layout() {
                   isActive ? "nav-item active" : "nav-item"
                 }
               >
-                <Asset name={n.icon} />
+                <Asset
+                  name={n.icon}
+                  frame={
+                    n.icon === "IconInfo"
+                      ? "30:553"
+                      : n.icon === "IconCar1"
+                        ? "30:382"
+                        : undefined
+                  }
+                />
                 <span>{n.label}</span>
               </NavLink>
             ))}
@@ -133,10 +209,10 @@ export function Layout() {
               className="sidebar-account"
               onClick={() => setAccount(true)}
             >
-              <span className="admin-initials">AD</span>
+              <span className="admin-initials">{ownerInitials}</span>
               <span>
-                <strong>Admin SmartPark</strong>
-                <small>Quản trị viên</small>
+                <strong>{ownerName}</strong>
+                <small>Chủ bãi</small>
               </span>
             </button>
           </div>
@@ -150,39 +226,16 @@ export function Layout() {
             >
               ☰
             </button>
-            <div className="global-search">
-              <Asset name="IconSearch" />
-              <input
-                aria-label="Tìm kiếm toàn hệ thống"
-                placeholder="Tìm bãi đỗ, đặt chỗ, nhân viên..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setSearch("");
-                }}
-              />
-              {q && (
-                <div className="global-results">
-                  {hits.length ? (
-                    hits.map((h, i) => (
-                      <button
-                        key={h.path + i}
-                        onClick={() => {
-                          navigate(h.path);
-                          setSearch("");
-                        }}
-                      >
-                        <span>{h.label}</span>
-                        <small>{h.kind}</small>
-                      </button>
-                    ))
-                  ) : (
-                    <p>Không tìm thấy kết quả.</p>
-                  )}
-                </div>
-              )}
-            </div>
+            <GlobalSearch />
             <div className="topbar-actions">
+              <button
+                type="button"
+                className="ai-trigger-btn"
+                aria-label="Mở Trợ lý AI"
+                onClick={() => setAiOpen(true)}
+              >
+                ✦ Trợ lý AI
+              </button>
               <span className="demo-label" title={lastUpdated}>
                 {online ? "Supabase · đã kết nối" : "Chưa kết nối"}
               </span>
@@ -191,10 +244,14 @@ export function Layout() {
                 onClick={() => {
                   const dark =
                     document.documentElement.classList.toggle("dark");
-                  localStorage.setItem(
-                    "smartpark-theme",
-                    dark ? "dark" : "light",
-                  );
+                  try {
+                    localStorage.setItem(
+                      "smartpark-theme",
+                      dark ? "dark" : "light",
+                    );
+                  } catch {
+                    /* Storage may be unavailable in restricted contexts. */
+                  }
                 }}
               >
                 ◐
@@ -210,7 +267,7 @@ export function Layout() {
               <button className="admin-chip" onClick={() => setAccount(true)}>
                 <span className="avatar">
                   <Asset name="Avatar" />
-                  <b>A</b>
+                  <b>{ownerInitials[0] || "A"}</b>
                 </span>
                 <span>Quản trị</span>
               </button>
@@ -220,7 +277,7 @@ export function Layout() {
             id="main-content"
             className={`main-content page-${pathname.slice(1) || "overview"}`}
           >
-            <Outlet key={pathname + routeSearch} />
+            <Outlet />
           </main>
         </div>
         {help && (
@@ -247,13 +304,7 @@ export function Layout() {
           >
             <ul className="notification-list">
               <li>
-                <strong>
-                  {
-                    data.bookings.filter((b) => b.status === "Đã xác nhận")
-                      .length
-                  }{" "}
-                  vé đang chờ xe vào
-                </strong>
+                <strong>{pendingBookings} vé đang chờ xe vào</strong>
                 <p>Theo dõi chi tiết tại mục Đặt chỗ.</p>
               </li>
               <li>
@@ -301,6 +352,11 @@ export function Layout() {
               Đăng xuất
             </Button>
           </Dialog>
+        )}
+        {aiOpen && (
+          <Suspense fallback={null}>
+            <AdminAiDrawer onClose={() => setAiOpen(false)} />
+          </Suspense>
         )}
       </div>
     </FrameContext.Provider>

@@ -70,29 +70,37 @@ class ParkButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool secondary;
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    height: 54,
-    child: FilledButton(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        backgroundColor:
-            secondary ? Theme.of(context).colorScheme.surface : ParkColors.blue,
-        foregroundColor: secondary ? ParkColors.blue : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side:
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor:
               secondary
-                  ? const BorderSide(color: ParkColors.line)
-                  : BorderSide.none,
+                  ? Theme.of(context).colorScheme.surface
+                  : ParkColors.blue,
+          foregroundColor: secondary ? ParkColors.blue : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side:
+                secondary
+                    ? BorderSide(
+                      color:
+                          isDark ? const Color(0xFF2F4056) : ParkColors.line,
+                    )
+                    : BorderSide.none,
+          ),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ),
-      child: Text(
-        label,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-      ),
-    ),
-  );
+    );
+  }
 }
 
 class ParkCard extends StatelessWidget {
@@ -108,21 +116,26 @@ class ParkCard extends StatelessWidget {
   final Color color;
   final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => Material(
-    color:
-        Theme.of(context).brightness == Brightness.dark && color == Colors.white
-            ? Theme.of(context).colorScheme.surface
-            : color,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: ParkColors.line),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(padding: padding, child: child),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color:
+          isDark && color == Colors.white
+              ? Theme.of(context).colorScheme.surface
+              : color,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: isDark ? const Color(0xFF2F4056) : ParkColors.line,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+  }
 }
 
 class ParkPage extends StatelessWidget {
@@ -143,7 +156,7 @@ class ParkPage extends StatelessWidget {
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
-        child: ColoredBox(
+        child: Material(
           color:
               Theme.of(context).brightness == Brightness.dark &&
                       (color == ParkColors.light || color == Colors.white)
@@ -239,7 +252,14 @@ class DetailRow extends StatelessWidget {
           ],
         ),
       ),
-      if (!last) const Divider(height: 1, color: ParkColors.line),
+      if (!last)
+        Divider(
+          height: 1,
+          color:
+              Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFF2F4056)
+                  : ParkColors.line,
+        ),
     ],
   );
 }
@@ -259,35 +279,51 @@ class Pill extends StatelessWidget {
   final Color? color;
   final Widget? icon;
   @override
-  Widget build(BuildContext context) => Material(
-    color: color ?? (selected ? ParkColors.blue : Colors.white),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(color: selected ? ParkColors.blue : ParkColors.line),
-    ),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[icon!, const SizedBox(width: 7)],
-              Txt(
-                label,
-                size: 12,
-                color: selected ? Colors.white : ParkColors.ink,
-                weight: FontWeight.w600,
-              ),
-            ],
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg =
+        color ??
+        (selected
+            ? ParkColors.blue
+            : (isDark ? Theme.of(context).colorScheme.surface : Colors.white));
+    final borderColor =
+        selected
+            ? ParkColors.blue
+            : (isDark ? const Color(0xFF2F4056) : ParkColors.line);
+    final textColor =
+        selected
+            ? Colors.white
+            : (color != null ? ParkColors.navy : ParkColors.ink);
+    return Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: borderColor),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[icon!, const SizedBox(width: 7)],
+                Txt(
+                  label,
+                  size: 12,
+                  color: textColor,
+                  weight: FontWeight.w600,
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class ParkBottomNav extends StatelessWidget {
@@ -312,23 +348,30 @@ class ParkBottomNav extends StatelessWidget {
         staff
             ? (active == 2 ? '27:191' : '27:42')
             : ['13:139', '13:236', '16:228', '16:508'][active];
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       height: staff ? 81 : 86,
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        border: Border(top: BorderSide(color: ParkColors.line)),
+        border: Border(
+          top: BorderSide(
+            color: isDark ? const Color(0xFF2F4056) : ParkColors.line,
+          ),
+        ),
       ),
       child: Row(
         children: List.generate(
           4,
           (i) => Expanded(
             child: InkWell(
-              onTap:
-                  () => Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    routes[i],
-                    (r) => false,
-                  ),
+              onTap: () {
+                if (i == active) return;
+                Navigator.pushNamedAndRemoveUntil(
+                  context,
+                  routes[i],
+                  (r) => false,
+                );
+              },
               child: Column(
                 children: [
                   Container(

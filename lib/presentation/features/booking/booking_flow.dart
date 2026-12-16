@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../park_controller.dart';
@@ -67,12 +68,10 @@ class TimeSelectionScreen extends StatelessWidget {
         onPressed:
             repository.durationMinutes <= 0
                 ? null
-                : () async {
-                    await repository.loadAvailability();
-                    if (context.mounted) {
-                      Navigator.pushNamed(context, '/booking/slots');
-                    }
-                  },
+                : () {
+                  unawaited(repository.loadAvailability());
+                  Navigator.pushNamed(context, '/booking/slots');
+                },
       ),
     ),
     child: Column(
@@ -156,6 +155,42 @@ class TimeSelectionScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
+              if (repository.durationMinutes <= 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.red.shade300),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline,
+                          size: 18,
+                          color: Colors.red.shade700,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Giờ ra phải sau giờ vào để tiếp tục đặt chỗ.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.red.shade800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               // Chọn thời lượng đỗ nhanh
               Align(
                 alignment: Alignment.centerLeft,

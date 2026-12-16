@@ -18,7 +18,11 @@ class StaffScannerScreen extends StatefulWidget {
 
 class _StaffScannerScreenState extends State<StaffScannerScreen>
     with WidgetsBindingObserver {
-  final scanner = MobileScannerController(formats: [BarcodeFormat.qrCode]);
+  final scanner = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+    detectionSpeed: DetectionSpeed.noDuplicates,
+    detectionTimeoutMs: 1000,
+  );
   bool processing = false;
   bool get supported =>
       kIsWeb ||
@@ -37,9 +41,11 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!supported) return;
     if (state == AppLifecycleState.resumed && !processing) {
-      scanner.start();
-    } else if (state == AppLifecycleState.inactive) {
-      scanner.stop();
+      scanner.start().catchError((_) {});
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      scanner.stop().catchError((_) {});
     }
   }
 
@@ -54,7 +60,11 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
     if (processing) return;
     HapticFeedback.mediumImpact();
     setState(() => processing = true);
-    if (supported) await scanner.stop();
+    if (supported) {
+      try {
+        await scanner.stop();
+      } catch (_) {}
+    }
     if (!mounted) return;
     final ok = await runAction(
       context,
@@ -63,35 +73,43 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
     if (ok && mounted) await Navigator.pushNamed(context, '/staff/confirm');
     if (!mounted) return;
     setState(() => processing = false);
-    if (supported) await scanner.start();
+    if (supported) {
+      try {
+        await scanner.start();
+      } catch (_) {}
+    }
   }
 
   Future<void> manual() async {
     final text = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder:
-          (c) => AlertDialog(
-            title: const Text('Nhập nội dung QR'),
-            content: TextField(
-              controller: text,
-              decoration: const InputDecoration(labelText: 'smartpark:v1:…'),
-              maxLines: 3,
+    String? result;
+    try {
+      result = await showDialog<String>(
+        context: context,
+        builder:
+            (c) => AlertDialog(
+              title: const Text('Nhập nội dung QR'),
+              content: TextField(
+                controller: text,
+                decoration: const InputDecoration(labelText: 'smartpark:v1:…'),
+                maxLines: 3,
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('Hủy'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(c, text.text),
+                  child: const Text('Kiểm tra vé'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('Hủy'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(c, text.text),
-                child: const Text('Kiểm tra vé'),
-              ),
-            ],
-          ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    text.dispose();
+      );
+    } finally {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      text.dispose();
+    }
     if (result != null) await open(result);
   }
 
@@ -219,6 +237,13 @@ class _StaffConfirmationScreenState extends State<StaffConfirmationScreen> {
               b['hourly_rate'] as int,
               b['free_minutes'] as int,
             );
+    final showPreview = preview != null && b['status'] == 'parked';
+    final showCompleted =
+        b['status'] == 'completed' && b['local_pending'] != true;
+    final expectedPlate = b['plate'] as String? ?? '';
+    final typedPlate = plate.text.trim();
+    final plateMatched =
+        typedPlate.isNotEmpty && normalizePlate(typedPlate) == expectedPlate;
     return ParkPage(
       child: Column(
         children: [
@@ -234,16 +259,24 @@ class _StaffConfirmationScreenState extends State<StaffConfirmationScreen> {
                 ParkCard(
                   child: Column(
                     children: [
-                      DetailRow('Biển số trên vé', b['plate'] as String),
+                      DetailRow('Biển số trên vé', expectedPlate),
                       DetailRow(
                         'Trạng thái',
                         statusLabel(b['status'] as String),
+                        last: !showPreview && !showCompleted,
                       ),
-                      if (preview != null && b['status'] == 'parked')
-                        DetailRow('Phí tạm tính', money(preview)),
-                      if (b['status'] == 'completed' &&
-                          b['local_pending'] != true)
-                        DetailRow('Đã thu', money(b['amount'] as int)),
+                      if (showPreview)
+                        DetailRow(
+                          'Phí tạm tính',
+                          money(preview),
+                          last: !showCompleted,
+                        ),
+                      if (showCompleted)
+                        DetailRow(
+                          'Đã thu',
+                          money(b['amount'] as int),
+                          last: true,
+                        ),
                     ],
                   ),
                 ),
@@ -267,11 +300,66 @@ class _StaffConfirmationScreenState extends State<StaffConfirmationScreen> {
                 ),
                 TextField(
                   controller: plate,
+                  onChanged: (_) => setState(() {}),
                   textCapitalization: TextCapitalization.characters,
                   decoration: const InputDecoration(
                     labelText: 'Biển số thực tế · có thể sửa',
                   ),
                 ),
+                if (typedPlate.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color:
+                            plateMatched
+                                ? ParkColors.paleGreen
+                                : Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color:
+                              plateMatched
+                                  ? ParkColors.green
+                                  : Colors.orange.shade300,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            plateMatched
+                                ? Icons.check_circle_outline
+                                : Icons.warning_amber_rounded,
+                            size: 16,
+                            color:
+                                plateMatched
+                                    ? ParkColors.green
+                                    : Colors.orange.shade800,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            plateMatched
+                                ? 'Khớp biển số trên vé ($expectedPlate)'
+                                : 'Chưa khớp biển số trên vé ($expectedPlate)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color:
+                                  plateMatched
+                                      ? ParkColors.green
+                                      : Colors.orange.shade900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 const Text(
                   'OCR có thể sai. Đối chiếu biển số và sửa kết quả trước khi xác nhận. Phí chính thức do máy chủ tính.',
@@ -326,26 +414,13 @@ class StaffSlotsScreen extends StatelessWidget {
   final ParkController repository;
   @override
   Widget build(BuildContext context) {
-    final assigned =
-        repository.lots
-            .where(
-              (l) =>
-                  repository.snapshot
-                      .rows('memberships')
-                      .any(
-                        (m) =>
-                            m['lot_id'] == l.id &&
-                            m['user_id'] == repository.userId &&
-                            m['active'] == true,
-                      ) ||
-                  repository.snapshot
-                      .rows('lots')
-                      .any(
-                        (r) =>
-                            r['id'] == l.id &&
-                            r['owner_id'] == repository.userId,
-                      ),
-            )
+    final assigned = repository.assignedLots;
+    final currentLotId = repository.lot.id;
+    final parkedInLot =
+        repository.parked.where((b) => b['lot_id'] == currentLotId).toList();
+    final confirmedInLot =
+        repository.bookings
+            .where((b) => b['lot_id'] == currentLotId && b['status'] == 'confirmed')
             .toList();
     return ParkPage(
       bottom: const ParkBottomNav(active: 2, staff: true),
@@ -412,21 +487,17 @@ class StaffSlotsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                if (repository.parked
-                    .where((b) => b['lot_id'] == repository.lot.id)
-                    .isEmpty)
+                if (parkedInLot.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: Text('Không có xe trong bãi.'),
                   ),
-                for (final b in repository.parked.where(
-                  (b) => b['lot_id'] == repository.lot.id,
-                ))
+                for (final b in parkedInLot) ...[
                   ParkCard(
                     child: ListTile(
                       title: Text(b['plate'] as String),
                       subtitle: Text(
-                        'Vào lúc ${DateTime.parse(b['checked_in_at'] as String).toLocal()}',
+                        'Vào lúc ${displayDateTime(b['checked_in_at'] as String?)}',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
@@ -445,7 +516,9 @@ class StaffSlotsScreen extends StatelessWidget {
                       },
                     ),
                   ),
-                const SizedBox(height: 20),
+                  const SizedBox(height: 8),
+                ],
+                const SizedBox(height: 12),
                 const Align(
                   alignment: Alignment.centerLeft,
                   child: Txt(
@@ -455,11 +528,12 @@ class StaffSlotsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                for (final b in repository.bookings.where(
-                  (b) =>
-                      b['lot_id'] == repository.lot.id &&
-                      b['status'] == 'confirmed',
-                )) ...[
+                if (confirmedInLot.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('Chưa có xe đặt trước sắp đến.'),
+                  ),
+                for (final b in confirmedInLot) ...[
                   Builder(
                     builder: (context) {
                       final startsAt = DateTime.parse(
@@ -495,7 +569,9 @@ class StaffSlotsScreen extends StatelessWidget {
                                 ),
                             ],
                           ),
-                          subtitle: Text('Hẹn vào lúc ${startsAt.toLocal()}'),
+                          subtitle: Text(
+                            'Hẹn vào lúc ${displayDateTime(b['starts_at'] as String?)}',
+                          ),
                           trailing:
                               isOverdue
                                   ? IconButton(

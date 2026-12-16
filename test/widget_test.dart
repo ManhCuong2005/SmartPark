@@ -80,6 +80,7 @@ void main() {
   for (final width in [320.0, 390.0, 480.0]) {
     for (final route in [
       '/home',
+      '/ai/assistant',
       '/parking/list',
       '/parking/detail',
       '/booking/slots',
@@ -95,6 +96,7 @@ void main() {
       '/sync',
       '/staff/home',
       '/staff/slots',
+      '/staff/incidents',
       '/staff/account',
     ]) {
       testWidgets('$route responds without overflow at $width', (tester) async {
@@ -108,6 +110,15 @@ void main() {
       });
     }
   }
+  testWidgets('customer AI assistant queries backend and shows recommended lot', (
+    tester,
+  ) async {
+    await mount(tester, '/ai/assistant');
+    await tester.tap(find.text('Tìm bãi ô tô giá rẻ còn chỗ ngay bây giờ'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Test Parking'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('dark mode retains readable ticket and form screens', (
     tester,
   ) async {

@@ -14,12 +14,14 @@ const children = new Set();
 let stopping = false;
 
 const services = [
+  { name: 'AI', port: 8787, cwd: path.join(root, 'tools', 'ai-server'),
+    command: 'node.exe server.mjs', openInBrowser: false, healthPath: '/health' },
   { name: 'Customer', port: 8081, cwd: root,
-    command: 'flutter.bat run -d web-server --web-hostname 127.0.0.1 --web-port 8081 -t lib/main.dart' },
+    command: 'flutter.bat run -d web-server --web-hostname 127.0.0.1 --web-port 8081 -t lib/main.dart', openInBrowser: true },
   { name: 'Staff', port: 8082, cwd: root,
-    command: 'flutter.bat run -d web-server --web-hostname 127.0.0.1 --web-port 8082 -t lib/main_staff.dart' },
+    command: 'flutter.bat run -d web-server --web-hostname 127.0.0.1 --web-port 8082 -t lib/main_staff.dart', openInBrowser: true },
   { name: 'Admin', port: 5173, cwd: path.join(root, 'admin-web'),
-    command: 'npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort' },
+    command: 'npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort', openInBrowser: true },
 ];
 
 function shell(command, cwd) {
@@ -80,22 +82,25 @@ function prepare(name, command, cwd) {
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
 async function waitForServer(service, run) {
-  const url = `http://127.0.0.1:${service.port}`;
+  const url = `http://127.0.0.1:${service.port}${service.healthPath || ''}`;
   const deadline = Date.now() + 300000;
   while (!stopping && Date.now() < deadline) {
     try {
       // Flutter binds its HTTP port before compilation finishes. Wait for its
       // actual ready message, not just the early bootstrap HTML response.
-      if (service.name !== 'Admin' && !run.tail().includes('is being served at')) {
+      if ((service.name === 'Customer' || service.name === 'Staff') && !run.tail().includes('is being served at')) {
         await delay(1000);
         continue;
       }
       const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
-      if (response.ok && (await response.text()).includes('<html')) {
-        console.log(`[READY] ${service.name.padEnd(8)} ${url}`);
-        return;
+      if (response.ok) {
+        const body = await response.text();
+        if (service.healthPath || body.includes('<html')) {
+          console.log(`[READY] ${service.name.padEnd(8)} http://127.0.0.1:${service.port}`);
+          return;
+        }
       }
-    } catch { /* Flutter may still be compiling its first web bundle. */ }
+    } catch { /* Server may still be starting or compiling its first web bundle. */ }
     await delay(1000);
   }
   if (!stopping) throw new Error(`${service.name} did not become ready within 5 minutes. See ${logDir}.`);
@@ -157,17 +162,22 @@ async function main() {
       newer(path.join(admin, 'package-lock.json'), path.join(admin, 'node_modules', '.package-lock.json'))) {
     await prepare('Admin-packages', 'npm.cmd install', admin);
   }
+  const aiServer = path.join(root, 'tools', 'ai-server');
+  if (!fs.existsSync(path.join(aiServer, 'node_modules', '@google', 'genai')) ||
+      newer(path.join(aiServer, 'package.json'), path.join(aiServer, 'node_modules', '@google', 'genai', 'package.json'))) {
+    await prepare('AI-packages', 'npm.cmd install', aiServer);
+  }
   console.log('\nStarting servers. The first Flutter compilation can take a few minutes.');
-  console.log('Keep this window open. Press Ctrl+C to stop all three.');
+  console.log('Keep this window open. Press Ctrl+C to stop all servers.');
   console.log(`Logs: ${logDir}\n`);
   // Both Flutter entrypoints share build/flutter_assets. Serialize their
   // initial compilation so shader and asset writes cannot collide on Windows.
-  for (const service of [services[2], services[0], services[1]]) {
+  for (const service of [services[0], services[3], services[1], services[2]]) {
     if (stopping) return;
     const run = launch(service.name, service.command, service.cwd, true);
     await waitForServer(service, run);
   }
-  if (!stopping && !noOpen) for (const service of services) {
+  if (!stopping && !noOpen) for (const service of services.filter(s => s.openInBrowser)) {
     const url = `http://127.0.0.1:${service.port}`;
     const browser = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `start "" "${url}"`], {
       windowsHide: true, stdio: 'ignore',
@@ -175,7 +185,7 @@ async function main() {
     browser.on('error', () => console.log(`Open ${url} manually in your browser.`));
     browser.unref();
   }
-  if (!stopping) console.log(`\nAll three are ready.${noOpen ? ' Browser opening is disabled.' : ' Opened in your default browser.'}\nThe localhost links remain usable while this window is running.`);
+  if (!stopping) console.log(`\nAll servers are ready (including Gemini AI on port 8787).${noOpen ? ' Browser opening is disabled.' : ' Opened in your default browser.'}\nThe localhost links remain usable while this window is running.`);
 }
 
 void main().catch(fail);

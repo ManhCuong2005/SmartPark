@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../../../domain/parking_rules.dart';
 import '../../../domain/vietqr_service.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
@@ -25,12 +26,8 @@ class TicketScreen extends StatelessWidget {
         ),
       );
     }
-    final lot = repository.lots.where((l) => l.id == b['lot_id']).firstOrNull;
-    final slot =
-        repository.snapshot
-            .rows('slots')
-            .where((s) => s['id'] == b['slot_id'])
-            .firstOrNull;
+    final lot = repository.lotById(b['lot_id'] as String?);
+    final slot = repository.slotById(b['slot_id'] as String?);
     final active = ['confirmed', 'parked'].contains(b['status']);
     return ParkPage(
       bottom: const ParkBottomNav(active: 2),
@@ -156,19 +153,16 @@ class TicketScreen extends StatelessWidget {
                     children: [
                       DetailRow(
                         'Giờ vào dự kiến',
-                        DateTime.parse(
-                          b['starts_at'] as String,
-                        ).toLocal().toString(),
+                        displayDateTime(b['starts_at'] as String?),
                       ),
                       DetailRow(
                         'Giờ ra dự kiến',
-                        DateTime.parse(
-                          b['ends_at'] as String,
-                        ).toLocal().toString(),
+                        displayDateTime(b['ends_at'] as String?),
                       ),
                       DetailRow(
                         'Trạng thái',
                         statusLabel(b['status'] as String),
+                        last: b['status'] != 'completed',
                       ),
                       if (b['status'] == 'completed')
                         DetailRow(
@@ -186,7 +180,28 @@ class TicketScreen extends StatelessWidget {
                       icon: const Icon(Icons.qr_code_2),
                       label: const Text('Thanh toán qua VietQR'),
                       onPressed: () {
-                        final amount = b['amount'] as int? ?? 15000;
+                        final rawAmount = (b['amount'] as num?)?.toInt() ?? 0;
+                        final checkedInAt = b['checked_in_at'] as String?;
+                        final amount =
+                            rawAmount > 0
+                                ? rawAmount
+                                : (b['status'] == 'parked' &&
+                                        checkedInAt != null
+                                    ? calculateFee(
+                                      DateTime.parse(checkedInAt),
+                                      DateTime.now(),
+                                      (b['hourly_rate'] as num?)?.toInt() ?? 0,
+                                      (b['free_minutes'] as num?)?.toInt() ?? 0,
+                                    )
+                                    : 0);
+                        if (amount <= 0) {
+                          showMessage(
+                            context,
+                            'Hiện đang trong thời gian miễn phí (0đ), chưa cần chuyển khoản.',
+                          );
+                          return;
+                        }
+                        final isEstimated = b['status'] == 'parked';
                         final plate = b['plate'] as String? ?? '';
                         final desc = 'SPK $plate'.trim();
                         final bankBin = '970422'; // MBBank
@@ -215,14 +230,23 @@ class TicketScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  'Số tiền: ${money(amount)}',
+                                  '${isEstimated ? "Số tiền tạm tính" : "Số tiền"}: ${money(amount)}',
                                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                                 ),
+                                if (isEstimated)
+                                  const Padding(
+                                    padding: EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      'Phí chính thức được chốt khi nhân viên check-out.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 11.5, color: ParkColors.muted),
+                                    ),
+                                  ),
                                 const SizedBox(height: 8),
                                 Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
-                                    color: Colors.grey.shade100,
+                                    color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Column(
@@ -365,11 +389,7 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            repo.lots
-                                    .where((l) => l.id == b['lot_id'])
-                                    .firstOrNull
-                                    ?.name ??
-                                '',
+                            repo.lotById(b['lot_id'] as String?)?.name ?? '',
                           ),
                           const SizedBox(height: 8),
                           Txt(
@@ -379,9 +399,7 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
                           ),
                           Text(statusLabel(b['status'] as String)),
                           Text(
-                            DateTime.parse(
-                              b['starts_at'] as String,
-                            ).toLocal().toString(),
+                            displayDateTime(b['starts_at'] as String?),
                           ),
                         ],
                       ),

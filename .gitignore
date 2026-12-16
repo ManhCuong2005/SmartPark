@@ -46,6 +46,8 @@ app.*.map.json
 
 # Local three-app launcher logs
 .smartpark/
+/tools/ai-server/node_modules/
+/models/*.traineddata
 
 # Local environment and IDE migration state
 .env

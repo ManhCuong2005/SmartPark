@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/auth_error_handler.dart';
+import '../core/config/supabase_config.dart';
 import '../domain/models.dart';
 import '../domain/parking_repository.dart';
 import '../domain/parking_rules.dart';
@@ -12,6 +15,9 @@ class SupabaseParkingRepository implements ParkingRepository {
   final ParkingDatabase local;
   final _changes = StreamController<void>.broadcast();
   RealtimeChannel? _channel;
+  String? _subscribedUserId;
+  int _channelGen = 0;
+  bool _hadSubscribed = false;
   Future<void>? _syncing;
   bool _disposed = false;
   @override
@@ -94,6 +100,8 @@ class SupabaseParkingRepository implements ParkingRepository {
     if (id != null) await local.clearUser(id);
     if (_channel != null) await client.removeChannel(_channel!);
     _channel = null;
+    _subscribedUserId = null;
+    _hadSubscribed = false;
   }
 
   @override
@@ -173,6 +181,101 @@ class SupabaseParkingRepository implements ParkingRepository {
     } catch (e) { throw translate(e); }
   }
 
+  Future<Json> _invokeAi(Json body) async {
+    final localUrl = SupabaseConfig.aiUrl;
+    final token = client.auth.currentSession?.accessToken;
+    if (localUrl != null && token != null) {
+      try {
+        final response = await http
+            .post(
+              Uri.parse(localUrl),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode(body),
+            )
+            .timeout(const Duration(seconds: 90));
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map) {
+          final map = Map<String, dynamic>.from(decoded);
+          if (response.statusCode >= 400 || map['error'] != null) {
+            throw ParkFailure(
+              map['error']?.toString() ??
+                  'Lỗi AI server (${response.statusCode}).',
+            );
+          }
+          return map;
+        }
+        throw const ParkFailure('Phản hồi từ AI server không đúng định dạng.');
+      } on ParkFailure {
+        rethrow;
+      } catch (_) {
+        // Local AI server unreachable — fall back to Supabase Edge Function if deployed.
+      }
+    }
+
+    try {
+      final response = await client.functions
+          .invoke('smartpark-ai', body: body)
+          .timeout(const Duration(seconds: 25));
+      final data = response.data;
+      if (data is Map) {
+        final map = Map<String, dynamic>.from(data);
+        if (map['error'] != null) {
+          throw ParkFailure(map['error'].toString());
+        }
+        return map;
+      }
+      throw const ParkFailure('Phản hồi AI không đúng định dạng.');
+    } on FunctionException catch (e) {
+      final details = e.details;
+      if (details is Map && details['error'] != null) {
+        throw ParkFailure(details['error'].toString());
+      }
+      if (e.status == 404) {
+        throw const ParkFailure(
+          'Chưa bật AI server cục bộ (Run-SmartPark.cmd). Cài Ollama + chạy "ollama pull gemma3:4b" để chạy model cục bộ miễn phí.',
+        );
+      }
+      throw ParkFailure(
+        'Dịch vụ AI tạm thời không phản hồi (${e.status}). Vui lòng thử lại.',
+        retryable: e.status >= 500 || e.status == 429,
+      );
+    } catch (e) {
+      throw translate(e);
+    }
+  }
+
+  @override
+  Future<Json> analyzeIncidentImage({
+    required String imageBase64,
+    required String mimeType,
+    String? note,
+    String? lotName,
+  }) => _invokeAi({
+    'mode': 'incident_triage',
+    'image_base64': imageBase64,
+    'mime_type': mimeType,
+    if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    if (lotName != null && lotName.trim().isNotEmpty) 'lot_name': lotName.trim(),
+  });
+
+  @override
+  Future<Json> askCustomerAssistant({
+    required String message,
+    String? previousInteractionId,
+    double? latitude,
+    double? longitude,
+  }) => _invokeAi({
+    'mode': 'customer_finder',
+    'message': message,
+    if (previousInteractionId != null)
+      'previous_interaction_id': previousInteractionId,
+    if (latitude != null) 'latitude': latitude,
+    if (longitude != null) 'longitude': longitude,
+  });
+
   @override
   Future<void> enqueue(PendingOperation operation) async {
     if (userId == null || operation.userId != userId) {
@@ -236,10 +339,31 @@ class SupabaseParkingRepository implements ParkingRepository {
 
   @override
   void subscribe() {
-    if (userId == null) return;
-    if (_channel != null) unawaited(client.removeChannel(_channel!));
-    _channel = client.channel('parking:${userId!}');
-    for (final table in [
+    final uid = userId;
+    if (uid == null || _disposed) return;
+    if (_channel != null && _subscribedUserId == uid) return;
+    _subscribedUserId = uid;
+    _hadSubscribed = false;
+    final gen = ++_channelGen;
+    final previous = _channel;
+    _channel = null;
+    unawaited(_openChannel(uid, gen, previous));
+  }
+
+  Future<void> _openChannel(
+    String uid,
+    int gen,
+    RealtimeChannel? previous,
+  ) async {
+    if (previous != null) {
+      try {
+        await client.removeChannel(previous);
+      } catch (_) {}
+    }
+    if (_disposed || gen != _channelGen || userId != uid) return;
+    final channel = client.channel('parking:$uid:$gen');
+    _channel = channel;
+    for (final table in const [
       'parking_lots',
       'parking_slots',
       'lot_staff',
@@ -250,18 +374,23 @@ class SupabaseParkingRepository implements ParkingRepository {
       'incident_reports',
       'favorites',
     ]) {
-      _channel!.onPostgresChanges(
+      channel.onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: table,
         callback: (_) {
-          if (!_disposed) _changes.add(null);
+          if (!_disposed && gen == _channelGen) _changes.add(null);
         },
       );
     }
-    _channel!.subscribe((status, error) {
-      if (status == RealtimeSubscribeStatus.subscribed && !_disposed) {
-        _changes.add(null);
+    channel.subscribe((status, error) {
+      if (_disposed || gen != _channelGen) return;
+      if (status == RealtimeSubscribeStatus.subscribed) {
+        if (_hadSubscribed) {
+          _changes.add(null);
+        } else {
+          _hadSubscribed = true;
+        }
       }
     });
   }

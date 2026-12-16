@@ -14,6 +14,18 @@ abstract interface class ParkingRepository {
   Future<List<Json>> availability(String lotId, DateTime start, DateTime end);
   Future<Json> execute(String id, String kind, Json payload);
   Future<Json> reportIncident(String lotId, String? bookingId, String category, String description);
+  Future<Json> analyzeIncidentImage({
+    required String imageBase64,
+    required String mimeType,
+    String? note,
+    String? lotName,
+  });
+  Future<Json> askCustomerAssistant({
+    required String message,
+    String? previousInteractionId,
+    double? latitude,
+    double? longitude,
+  });
   Future<void> enqueue(PendingOperation operation);
   Future<List<PendingOperation>> pending();
   Future<void> discard(String id);

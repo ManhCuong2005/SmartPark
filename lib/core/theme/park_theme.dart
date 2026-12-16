@@ -36,11 +36,15 @@ ThemeData parkTheme({bool dark = false}) => ThemeData(
     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(14),
-      borderSide: const BorderSide(color: ParkColors.line),
+      borderSide: BorderSide(
+        color: dark ? const Color(0xFF2F4056) : ParkColors.line,
+      ),
     ),
     enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(14),
-      borderSide: const BorderSide(color: ParkColors.line),
+      borderSide: BorderSide(
+        color: dark ? const Color(0xFF2F4056) : ParkColors.line,
+      ),
     ),
   ),
 );

@@ -1,9 +1,29 @@
 import 'models.dart';
 
+final _nonAlnumPattern = RegExp('[^A-Z0-9]');
+final _platePattern = RegExp(r'^[0-9]{2}[A-Z]{1,2}[0-9]{4,6}$');
+final _standardPlateMatchPattern = RegExp(
+  r'\b\d{2}\s*[-.]?\s*[A-Z]{1,2}\s*[-.]?\s*\d?\s*[-.\s]?\s*\d{2,3}\s*[.\s]?\s*\d{2}\b',
+  caseSensitive: false,
+);
+
+const _transientCodes = <String>{
+  '429',
+  '502',
+  '503',
+  '504',
+  '40001',
+  '40P01',
+  '53300',
+  '57014',
+  'PGRST000',
+  'PGRST001',
+  'PGRST002',
+};
+
 String normalizePlate(String text) =>
-    text.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
-bool isValidPlate(String text) =>
-    RegExp(r'^[0-9]{2}[A-Z]{1,2}[0-9]{4,6}$').hasMatch(normalizePlate(text));
+    text.toUpperCase().replaceAll(_nonAlnumPattern, '');
+bool isValidPlate(String text) => _platePattern.hasMatch(normalizePlate(text));
 
 /// Candidate extraction with improved support for Vietnamese plates (single-line & multi-line).
 List<String> plateCandidates(String text) {
@@ -11,10 +31,7 @@ List<String> plateCandidates(String text) {
   final candidates = <String>{};
 
   // 1. Khớp các biển số có format thông thường (dấu gạch ngang, chấm, khoảng trắng)
-  final standardMatches = RegExp(
-    r'\b\d{2}\s*[-.]?\s*[A-Z]{1,2}\s*[-.]?\s*\d?\s*[-.\s]?\s*\d{2,3}\s*[.\s]?\s*\d{2}\b',
-    caseSensitive: false,
-  ).allMatches(cleanText);
+  final standardMatches = _standardPlateMatchPattern.allMatches(cleanText);
   for (final m in standardMatches) {
     final norm = normalizePlate(m.group(0)!);
     if (isValidPlate(norm)) candidates.add(norm);
@@ -57,21 +74,7 @@ void validateReservation(DateTime start, DateTime end, DateTime now) {
 }
 
 bool isTransientCode(String? code) =>
-    code == null ||
-    code.startsWith('08') ||
-    [
-      '429',
-      '502',
-      '503',
-      '504',
-      '40001',
-      '40P01',
-      '53300',
-      '57014',
-      'PGRST000',
-      'PGRST001',
-      'PGRST002',
-    ].contains(code);
+    code == null || code.startsWith('08') || _transientCodes.contains(code);
 
 Duration retryDelay(int attempts) =>
     Duration(seconds: 2 * (1 << attempts.clamp(0, 8)));

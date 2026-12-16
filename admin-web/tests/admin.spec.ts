@@ -236,6 +236,8 @@ for (const width of [390, 768, 1440])
     "/parking",
     "/bookings",
     "/staff",
+    "/incidents",
+    "/gate",
     "/reports",
     "/settings",
   ]) {
@@ -250,6 +252,43 @@ for (const width of [390, 768, 1440])
       expect(overflow).toBeFalsy();
     });
   }
+test("AI assistant drawer opens, queries local AI endpoint and renders model reply", async ({
+  page,
+}) => {
+  await connect(page);
+  await page.route("http://127.0.0.1:8787/smartpark-ai", async (route) => {
+    const body = route.request().postDataJSON() ?? {};
+    expect(body.mode).toBe("admin_chat");
+    return route.fulfill({
+      json: {
+        reply: "Tổng quan: 1 bãi hoạt động, doanh thu hôm nay 30.000đ.",
+        interaction_id: "local-test-1",
+        provider: "local-onnx",
+        model: "SmartPark Local Engine (0 API)",
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mở Trợ lý AI" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Trợ lý AI vận hành SmartPark" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Tóm tắt tình hình vận hành hôm nay" })
+    .click();
+  await expect(
+    page.getByText("Tổng quan: 1 bãi hoạt động, doanh thu hôm nay 30.000đ."),
+  ).toBeVisible();
+  await expect(page.getByText(/Model cục bộ SmartPark/)).toBeVisible();
+  await page.screenshot({
+    path: "test-results/admin-ai-drawer.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Đóng trợ lý AI" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Trợ lý AI vận hành SmartPark" }),
+  ).toHaveCount(0);
+});
 test("dark mode remains usable and captures review artifacts", async ({
   page,
 }) => {
@@ -266,4 +305,149 @@ test("dark mode remains usable and captures review artifacts", async ({
     path: "test-results/admin-light.png",
     fullPage: true,
   });
+});
+test("gate camera page runs ONNX scan overlay, matches booking plate and triggers barrier", async ({
+  page,
+}) => {
+  await connect(page);
+  await page.route("http://127.0.0.1:8787/api/gate/events", (route) =>
+    route.fulfill({
+      json: { ok: true, barrier_mode: "simulation", events: [] },
+    }),
+  );
+  await page.route("http://127.0.0.1:8787/api/gate/analyze", async (route) => {
+    const body = route.request().postDataJSON() ?? {};
+    expect(body.lane_name).toBe("Làn vào 1");
+    expect(String(body.image_base64 ?? "").length).toBeGreaterThan(50);
+    return route.fulfill({
+      json: {
+        ok: true,
+        lane_name: "Làn vào 1",
+        captured_at: new Date().toISOString(),
+        inference_ms: 48,
+        ocr_ms: 142,
+        detected_plate: "43A12345",
+        plate_candidates: ["43A12345"],
+        image_size: { width: 640, height: 400 },
+        models_used: [
+          "models/yolov8n.onnx",
+          "models/license_plate_yolo.onnx",
+          "models/eng.traineddata.gz",
+        ],
+        counts: {
+          cars: 1,
+          motorcycles: 0,
+          people: 0,
+          license_plates: 1,
+          total_objects: 1,
+        },
+        dominant_vehicle_kind: "car",
+        overlapping_vehicles: false,
+        detections: [
+          {
+            kind: "vehicle",
+            label: "car",
+            label_vi: "ô tô",
+            confidence: 0.92,
+            box: { x1: 180, y1: 140, x2: 460, y2: 280 },
+            box_pct: { x: 28.1, y: 35, w: 43.8, h: 35 },
+          },
+          {
+            kind: "plate",
+            label: "license_plate",
+            label_vi: "biển số xe",
+            confidence: 0.88,
+            box: { x1: 265, y1: 232, x2: 375, y2: 264 },
+            box_pct: { x: 41.4, y: 58, w: 17.2, h: 8 },
+          },
+        ],
+      },
+    });
+  });
+  await page.route("http://127.0.0.1:8787/api/gate/trigger", async (route) => {
+    const body = route.request().postDataJSON() ?? {};
+    return route.fulfill({
+      json: {
+        ok: true,
+        event: {
+          id: "gate-test-1",
+          timestamp: new Date().toISOString(),
+          action: body.action,
+          lane_name: body.lane_name,
+          lot_id: body.lot_id,
+          lot_name: body.lot_name,
+          plate: body.plate,
+          booking_id: body.booking_id,
+          reason: body.reason,
+          actor: "owner@test.invalid",
+          mode: "simulation",
+          delivered: true,
+          detail: "Chế độ mô phỏng cục bộ (chưa cấu hình BARRIER_WEBHOOK_URL).",
+        },
+      },
+    });
+  });
+
+  await page.goto("/gate");
+  await expect(
+    page.getByRole("heading", { name: "Camera làn xe & Barrier" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Quét khung hình mẫu" }).click();
+  await expect(page.getByText("ô tô · 92%")).toBeVisible();
+  await expect(page.getByText("biển số xe · 88%")).toBeVisible();
+  await expect(page.getByText("48ms / 142ms")).toBeVisible();
+  await expect(page.getByLabel("Biển số đối chiếu")).toHaveValue("43A12345");
+  await expect(page.getByText("Khớp vé 60000000")).toBeVisible();
+  await page.getByRole("button", { name: "Mở thanh chắn (Barrier)" }).click();
+  await expect(page.getByText("Mở cổng")).toBeVisible();
+  await page.screenshot({
+    path: "test-results/admin-gate.png",
+    fullPage: true,
+  });
+});
+test("high-volume bookings stress test renders and filters 1200 records cleanly", async ({
+  page,
+}) => {
+  const { raw } = await connect(page);
+  raw.bookings = Array.from({ length: 1200 }, (_, i) => ({
+    id: `70000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`,
+    customer_id: actor,
+    lot_id: lot,
+    plate: i === 1199 ? "99Z99999" : `43A${String(10000 + i)}`,
+    starts_at: `${today}T08:00:00`,
+    ends_at: `${today}T10:00:00`,
+    status: i % 3 === 0 ? "confirmed" : i % 3 === 1 ? "parked" : "completed",
+    amount: 30000,
+    version: 1,
+  }));
+
+  const t0 = Date.now();
+  await page.goto("/bookings");
+  await expect(page.getByText(/\/ 1200 vé/)).toBeVisible();
+  const loadMs = Date.now() - t0;
+  expect(loadMs).toBeLessThan(8000);
+
+  await page.getByPlaceholder("Tìm mã vé, khách hoặc biển số").fill("99Z99999");
+  await expect(page.getByRole("cell", { name: "99Z99999" })).toBeVisible();
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await expect(page.getByText(/\/ 1200 vé/)).toBeVisible();
+});
+test("reports page displays shift reconciliation table and handover dialog", async ({
+  page,
+}) => {
+  await connect(page);
+  await page.goto("/reports");
+  await expect(
+    page.getByRole("heading", { name: "Đối soát ca thu ngân" }),
+  ).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Ca sáng" })).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: `Tổng cộng ngày ${today}` }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "In phiếu bàn giao" }).click();
+  await expect(
+    page.getByRole("dialog", { name: `Phiếu bàn giao ca · ${today}` }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Đóng", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

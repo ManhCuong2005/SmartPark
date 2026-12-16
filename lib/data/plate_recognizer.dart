@@ -6,6 +6,8 @@ import '../domain/parking_rules.dart';
 import '../domain/plate_recognition_service.dart';
 
 class PlateRecognizer implements PlateRecognitionService {
+  final ImagePicker _picker = ImagePicker();
+
   @override
   Future<List<String>?> captureAndRecognize() async {
     if (kIsWeb ||
@@ -17,7 +19,7 @@ class PlateRecognizer implements PlateRecognitionService {
         'OCR on-device cần ứng dụng Android/iOS. Bạn vẫn có thể nhập biển số thủ công.',
       );
     }
-    final photo = await ImagePicker().pickImage(
+    final photo = await _picker.pickImage(
       source: ImageSource.camera,
       maxWidth: 2000,
       imageQuality: 95,

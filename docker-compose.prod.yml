@@ -1,0 +1,62 @@
+# Docker Compose Production cho SmartPark (Admin Web Nginx + AI Vision/Barrier Server)
+# Chay: docker compose -f docker-compose.prod.yml up -d --build
+# Khong tac dong den Supabase Cloud (su dung bien moi truong trong .env.local / .env).
+
+services:
+  ai-server:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.ai-server
+    container_name: smartpark-ai-server
+    restart: unless-stopped
+    environment:
+      SMARTPARK_AI_HOST: 0.0.0.0
+      SMARTPARK_AI_PORT: 8787
+      AI_PROVIDER: ${AI_PROVIDER:-auto}
+      AI_REQUIRE_AUTH: ${AI_REQUIRE_AUTH:-true}
+      AI_CORS_ORIGINS: ${AI_CORS_ORIGINS:-}
+      AI_RATE_LIMIT_MAX: ${AI_RATE_LIMIT_MAX:-120}
+      AI_RATE_LIMIT_WINDOW_MS: ${AI_RATE_LIMIT_WINDOW_MS:-60000}
+      AI_MAX_CONCURRENT_INFERENCE: ${AI_MAX_CONCURRENT_INFERENCE:-2}
+      AI_MAX_VISION_QUEUE: ${AI_MAX_VISION_QUEUE:-12}
+      AI_GATE_TOKEN: ${AI_GATE_TOKEN:-}
+      BARRIER_WEBHOOK_URL: ${BARRIER_WEBHOOK_URL:-}
+      BARRIER_WEBHOOK_SECRET: ${BARRIER_WEBHOOK_SECRET:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-gemma3:4b}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
+      SUPABASE_URL: ${SUPABASE_URL:-https://odpxmbkzdqutxitsdfaw.supabase.co}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-sb_publishable_FW7A4HEtGwng-PPHQVZzsg_6WQx6Zd0}
+    volumes:
+      - ./models:/app/models:ro
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  admin-web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.admin-web
+    container_name: smartpark-admin-web
+    restart: unless-stopped
+    depends_on:
+      ai-server:
+        condition: service_healthy
+    ports:
+      - "${ADMIN_WEB_PORT:-8080}:80"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

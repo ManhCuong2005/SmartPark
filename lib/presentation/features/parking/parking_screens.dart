@@ -1,3 +1,4 @@
+export 'ai_assistant_screen.dart';
 export 'map_screen.dart';
 import 'package:flutter/material.dart';
 import '../../park_controller.dart';
@@ -267,7 +268,42 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 27),
+                const SizedBox(height: 18),
+                ParkCard(
+                  color: ParkColors.paleBlue,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  onTap: () => Navigator.pushNamed(context, '/ai/assistant'),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.auto_awesome, color: ParkColors.blue, size: 22),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Txt(
+                              'Trợ lý AI tìm bãi thông minh',
+                              size: 14,
+                              weight: FontWeight.w700,
+                              color: ParkColors.navy,
+                            ),
+                            SizedBox(height: 2),
+                            Txt(
+                              'Hỏi giá, chỗ trống & gợi ý bãi đỗ phù hợp',
+                              size: 12,
+                              color: ParkColors.blue,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, color: ParkColors.blue),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -318,18 +354,30 @@ class ParkingListScreen extends StatefulWidget {
 }
 
 class _ParkingListScreenState extends State<ParkingListScreen> {
+  final _searchCtrl = TextEditingController();
   String query = '';
   int filter = 0;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final normalizedQuery = query.trim().toLowerCase();
     var lots =
-        widget.repository.lots
-            .where(
-              (l) => ('${l.name} ${l.area}').toLowerCase().contains(
-                query.toLowerCase(),
-              ),
-            )
-            .toList();
+        normalizedQuery.isEmpty
+            ? List<ParkingLot>.of(widget.repository.lots)
+            : widget.repository.lots
+                .where(
+                  (l) => ('${l.name} ${l.area}').toLowerCase().contains(
+                    normalizedQuery,
+                  ),
+                )
+                .toList();
     if (filter == 1) lots.sort((a, b) => a.hourlyRate.compareTo(b.hourlyRate));
     if (filter == 2) lots = lots.where((l) => l.spaces > 0).toList();
     return ParkPage(
@@ -348,18 +396,36 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextField(
+                  controller: _searchCtrl,
                   onChanged: (v) => setState(() => query = v),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: 'Tìm theo tên hoặc khu vực',
-                    prefixIcon: Padding(
+                    prefixIcon: const Padding(
                       padding: EdgeInsets.all(16),
                       child: FigmaAsset('13:333', 'IconSearch', size: 22),
                     ),
-                    suffixIcon: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: FigmaAsset('13:333', 'IconSliders', size: 20),
-                    ),
-                    fillColor: Colors.white,
+                    suffixIcon:
+                        query.isNotEmpty
+                            ? IconButton(
+                              tooltip: 'Xóa tìm kiếm',
+                              icon: const Icon(Icons.close, size: 20),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => query = '');
+                              },
+                            )
+                            : const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: FigmaAsset(
+                                '13:333',
+                                'IconSliders',
+                                size: 20,
+                              ),
+                            ),
+                    fillColor:
+                        isDark
+                            ? Theme.of(context).colorScheme.surface
+                            : Colors.white,
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -523,7 +589,12 @@ class _ParkingDetailScreenState extends State<ParkingDetailScreen> {
                   ],
                 ),
                 const SizedBox(height: 24),
-                const Divider(color: ParkColors.line),
+                Divider(
+                  color:
+                      Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF2F4056)
+                          : ParkColors.line,
+                ),
                 const SizedBox(height: 14),
                 const Txt(
                   'Thông tin bãi đỗ',
@@ -555,7 +626,12 @@ class _ParkingDetailScreenState extends State<ParkingDetailScreen> {
                     ),
                   ),
                 const SizedBox(height: 28),
-                const Divider(color: ParkColors.line),
+                Divider(
+                  color:
+                      Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF2F4056)
+                          : ParkColors.line,
+                ),
                 const SizedBox(height: 10),
                 const Txt('Giá từ', size: 12, color: ParkColors.muted),
                 const SizedBox(height: 5),
