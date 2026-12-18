@@ -112,8 +112,8 @@ begin
     lot_ids:=array_append(lot_ids,new_id);
     insert into public.parking_lots(id,owner_id,name,area,latitude,longitude,
       car_rate,motorcycle_rate,free_minutes,car_capacity,motorcycle_capacity,created_at)
-    values(new_id,owner_uid,'[DEMO] SmartPark '||lot_record.name,
-      lot_record.area||' — địa điểm mô phỏng',lot_record.lat,lot_record.lng,
+    values(new_id,owner_uid,lot_record.name,
+      lot_record.area,lot_record.lat,lot_record.lng,
       lot_record.car,lot_record.motorcycle,0,38,38,now()-interval '45 days')
     on conflict(id) do nothing;
     foreach person_uid in array staff_uids loop
@@ -241,12 +241,13 @@ begin
       on conflict(user_id,lot_id) do nothing;
     end loop;
   end loop;
-  raise notice 'Demo ready: 8 lots, 320 slots (16 disabled), 24 vehicles, 792 tickets, 736 simulated cash payments. Existing demo rows preserved on rerun.';
+  perform set_config('smartpark.seed_lots',lot_ids::text,true);
+  raise notice 'Demo ready: 8 lots, 24 vehicles, 792 tickets, 736 simulated cash payments. Existing demo rows preserved on rerun.';
 end $seed$;
 
 -- The SQL Editor returns this summary after a successful transaction.
 select l.id,l.name,l.car_capacity,l.motorcycle_capacity,
  (select count(*) from public.bookings b where b.lot_id=l.id) as tong_ve,
  (select coalesce(sum(p.amount),0) from public.payments p join public.bookings b on b.id=p.booking_id where b.lot_id=l.id) as doanh_thu_mo_phong_vnd
-from public.parking_lots l where l.name like '[DEMO] SmartPark %' order by l.name;
+from public.parking_lots l where l.id=any(current_setting('smartpark.seed_lots')::uuid[]) order by l.name;
 commit;

@@ -96,22 +96,33 @@ Firebase/push đã cấu hình theo `docs/NOTIFICATIONS.md` và
 
 ## Camera và giới hạn đã biết
 
-- Android/iOS: camera stream, crop vùng giữa khung trước OCR ML Kit Latin;
-  xử lý hướng ảnh và NV21/YUV/BGRA với row stride/pixel stride.
+- Android/iOS dùng luồng ảnh trực tiếp, cắt vùng giữa trước khi chạy ML Kit Latin.
+  Ảnh NV21/YUV/BGRA được xử lý theo hướng xoay và khoảng cách giữa các hàng, điểm ảnh.
+  Với NV21 đóng gói, ứng dụng sao chép từng hàng để giảm thời gian xử lý.
 - Web: webcam qua `camera`, Tesseract.js 6.0.1 trong browser worker; ảnh không
   gửi lên dịch vụ OCR. Runtime/model tải từ CDN lúc khởi tạo, có thể được cache.
-  Cần HTTPS hoặc localhost. Webcam trước được bỏ lật ngang cả preview và trước OCR.
-  Nhịp lấy khung là 80 ms, chỉ một OCR chạy tại một thời điểm; ảnh crop giới hạn
+  Cần HTTPS hoặc localhost. Khi có đúng một video camera đang hoạt động khớp
+  tên thiết bị, Web đọc trực tiếp khung gốc và bỏ qua khung đã đọc nếu trình duyệt
+  cung cấp bộ đếm hình. Trường hợp khác, ứng dụng lấy JPEG từ camera đã chọn và
+  sửa hướng lật nếu cần. Nhịp thử lấy khung là 80 ms, chỉ chạy một lượt OCR
+  tại một thời điểm. Ảnh cắt để nhận diện giới hạn
   chiều rộng 960 px, phóng tối đa 2 lần. Giữ nguyên ba khung khớp trong năm khung,
   ngưỡng tin cậy và chọn biển gần để tăng tốc mà vẫn kiểm tra biển số nhiều lần.
-  Tìm vùng sáng dạng biển trắng/vàng trong khung, crop sát vùng đó và thêm viền trắng
-  trước OCR. Nếu chưa đọc được, thử nhị phân cục bộ rồi đọc chữ rời trong khung.
+  Ngưỡng tìm vùng trắng/vàng thay đổi theo độ sáng và tương phản của khung.
+  Khi hai cạnh ngang cho kết quả độ nghiêng tương đồng, Web xoay vùng biển trước
+  OCR và quy đổi tọa độ về ảnh gốc để vẽ khung. Chiều cao chữ sau chỉnh nghiêng
+  được dùng để so độ gần. Nếu chưa đọc được, thử nhị phân cục bộ rồi đọc chữ rời trong khung.
   Biển một/hai dòng đều đi qua bước ghép theo vị trí. Giao diện hiển thị số khung
   đã đọc và vẽ viền xanh quanh biển đang chọn, viền cam nếu có nhiều biển tương đương.
-- Mục tiêu xử lý tối đa 4 khung/giây; bỏ khung khi đang bận. Cần 3 kết quả giống
+- Bỏ khung khi đang bận. Cần 3 kết quả giống
   nhau trong 5 lần quan sát gần nhất, không chốt nếu khung hiện tại có nhiều ứng viên.
   Khoảng cách giữa hai lần đọc từ 8 giây trở lên sẽ xóa đồng thuận; không còn xóa
   ở mốc 2 giây khiến OCR chậm không bao giờ đủ ba khung.
+- Màn hình hiển thị tiến độ 1/3, 2/3. Khi đủ ba lần khớp, ứng dụng chọn ảnh
+  có độ nét ước tính cao nhất trong các lần đọc trùng biển bằng năng lượng
+  Laplacian trên vùng chữ. Ảnh xám tối đa 320 × 200 chỉ ở trong RAM, không lưu
+  vào vé, không gửi lên máy chủ. Loại xe lấy từ `vehicle_kind` của vé nếu có.
+  Kết quả thành công được giữ hai giây nhưng có thể chuyển ngay sang xe khác.
 - Bỏ khung quá tối/thiếu tương phản; lọc dòng nhỏ và độ tin cậy OCR thấp nếu có.
   Ghép biển hai dòng theo vị trí và khoảng cách; không đoán hàng loạt O/0, I/1,
   không ép biển thành một biển gần giống trong CSDL.

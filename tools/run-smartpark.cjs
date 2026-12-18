@@ -7,6 +7,7 @@ const { spawn, spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const logDir = path.join(root, '.smartpark', 'logs');
+const tempDir = path.join(root, '.smartpark', 'flutter-temp');
 const noOpen = process.argv.includes('--no-open');
 const checkOnly = process.argv.includes('--check');
 const allowed = new Set(['--no-open', '--check']);
@@ -16,14 +17,15 @@ let stopping = false;
 const services = [
   { name: 'Customer', port: 8081, cwd: root,
     command: 'flutter.bat run -d web-server --web-hostname 127.0.0.1 --web-port 8081 -t lib/main.dart' },
-  { name: 'Camera', port: 8082, cwd: root,
-    command: 'flutter.bat run -d web-server --web-hostname 127.0.0.1 --web-port 8082 -t lib/main_kiosk.dart' },
+  { name: 'Staff', port: 8082, cwd: root,
+    command: 'flutter.bat run -d web-server --web-hostname 127.0.0.1 --web-port 8082 -t lib/main_staff.dart' },
   { name: 'Admin', port: 5173, cwd: path.join(root, 'admin-web'),
     command: 'npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort' },
 ];
 
 function shell(command, cwd) {
   return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command], {
+    env: { ...process.env, TEMP: tempDir, TMP: tempDir },
     cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
   });
 }
@@ -145,6 +147,7 @@ async function main() {
     return;
   }
   fs.mkdirSync(logDir, { recursive: true });
+  fs.mkdirSync(tempDir, { recursive: true });
   const config = path.join(root, '.dart_tool', 'package_config.json');
   if (newer(path.join(root, 'pubspec.yaml'), config)) await prepare('Flutter-packages', 'flutter.bat pub get', root);
   if (!fs.existsSync(path.join(root, 'web', 'sqlite3.wasm')) ||

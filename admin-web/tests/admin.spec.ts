@@ -392,6 +392,57 @@ test("dashboard derives receipts and scopes lots to the current owner", async ({
   await expect(page.getByText("Bãi của người khác")).toHaveCount(0);
   await expect(page.getByText("Supabase · đã kết nối")).toBeVisible();
 });
+test("long reports keep the search bar reachable and aggregate each payment once", async ({
+  page,
+}) => {
+  const { raw } = await connect(page);
+  raw.payments = Array.from({ length: 500 }, (_, i) => ({
+    ...raw.payments[0],
+    id: "receipt-" + i,
+    amount: 1000,
+  }));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/reports");
+  await expect(
+    page.locator(".metrics").getByText("500.000đ", { exact: true }).first(),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    document.fonts.ready.then(() => window.scrollTo(0, 100)),
+  );
+  await expect(page.locator(".topbar")).toHaveClass(/scrolled/);
+  const timing = await page.evaluate(async () => {
+    const stamps: number[] = [];
+    const max = document.documentElement.scrollHeight - innerHeight;
+    for (let i = 0; i <= 90; i++) {
+      stamps.push(
+        await new Promise<number>((resolve) => requestAnimationFrame(resolve)),
+      );
+      window.scrollTo(0, (max * i) / 90);
+    }
+    const intervals = stamps
+      .slice(1)
+      .map((t, i) => t - stamps[i])
+      .sort((a, b) => a - b);
+    return {
+      fps: Math.round((90000 / (stamps[90] - stamps[0])) * 10) / 10,
+      p95: intervals[85],
+      scroll: window.scrollY,
+    };
+  });
+  console.log("Admin scroll, 500 payments", timing);
+  expect(timing.scroll).toBeGreaterThan(100);
+  await expect(page.locator(".topbar")).toBeInViewport();
+  await page.getByLabel("Tìm kiếm toàn hệ thống").fill("43A12345");
+  await page
+    .locator(".global-results")
+    .getByRole("button")
+    .filter({ hasText: "Đặt chỗ" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Quản lý đặt chỗ" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Tìm kiếm toàn hệ thống")).toHaveValue("");
+});
 test("lot form sends versioned RPC and waits for cloud response", async ({
   page,
 }) => {

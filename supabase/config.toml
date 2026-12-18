@@ -27,3 +27,7 @@ verify_jwt = false
 # Customer requests verify their user token inside the handler.
 # Webhook requests verify the payOS signature instead.
 verify_jwt = false
+
+[functions.parking-chat]
+# The handler verifies the customer's token with Supabase Auth.
+verify_jwt = false

@@ -64,6 +64,18 @@ function formatShortDateVi(ymd: string): string {
   return parts.length === 3 ? `${parts[2]}/${parts[1]}` : ymd;
 }
 
+function paymentTotals(payments: Payment[], key: (payment: Payment) => string) {
+  const totals = new Map<string, { value: number; count: number }>();
+  for (const payment of payments) {
+    const id = key(payment);
+    const bucket = totals.get(id) ?? { value: 0, count: 0 };
+    bucket.value += payment.amount;
+    bucket.count++;
+    totals.set(id, bucket);
+  }
+  return totals;
+}
+
 export function ReportsPage() {
   const { data, notice, refresh, syncing } = useAdmin();
   const [searchParams] = useSearchParams();
@@ -196,20 +208,24 @@ export function ReportsPage() {
   }, 0);
 
   const chartPoints: ChartPoint[] = useMemo(() => {
+    const totals = paymentTotals(paid, (p) => {
+      if (period === "today")
+        return String(Math.floor(new Date(p.paidAt).getHours() / 2));
+      const day = localDate(p.paidAt);
+      return period === "month" || period === "7days" ? day : day.slice(0, 7);
+    });
+    const empty = { value: 0, count: 0 };
     if (period === "today") {
       return Array.from({ length: 12 }, (_, idx) => {
         const hStart = idx * 2;
         const hEnd = hStart + 2;
-        const items = paid.filter((p) => {
-          const hr = new Date(p.paidAt).getHours();
-          return hr >= hStart && hr < hEnd;
-        });
+        const { value, count } = totals.get(String(idx)) ?? empty;
         return {
           label: `${pad(hStart)}h`,
           fullLabel: `${pad(hStart)}:00 – ${pad(hEnd)}:00 hôm nay`,
-          value: items.reduce((s, p) => s + p.amount, 0),
-          detail: `${items.length} giao dịch`,
-          count: items.length,
+          value,
+          detail: `${count} giao dịch`,
+          count,
         };
       });
     }
@@ -217,13 +233,13 @@ export function ReportsPage() {
     if (period === "7days") {
       return Array.from({ length: 7 }, (_, idx) => {
         const ymd = shiftLocalDate(today, idx - 6);
-        const items = paid.filter((p) => localDate(p.paidAt) === ymd);
+        const { value, count } = totals.get(ymd) ?? empty;
         return {
           label: formatShortDateVi(ymd),
           fullLabel: `Ngày ${formatShortDateVi(ymd)}/${ymd.slice(0, 4)}`,
-          value: items.reduce((s, p) => s + p.amount, 0),
-          detail: `${items.length} lượt thu`,
-          count: items.length,
+          value,
+          detail: `${count} lượt thu`,
+          count,
         };
       });
     }
@@ -236,13 +252,13 @@ export function ReportsPage() {
       return Array.from({ length: daysInMonth }, (_, idx) => {
         const dayNum = idx + 1;
         const ymd = `${month}-${pad(dayNum)}`;
-        const items = paid.filter((p) => localDate(p.paidAt) === ymd);
+        const { value, count } = totals.get(ymd) ?? empty;
         return {
           label: String(dayNum),
           fullLabel: `Ngày ${pad(dayNum)}/${pad(monthNum)}/${yearNum}`,
-          value: items.reduce((s, p) => s + p.amount, 0),
-          detail: `${items.length} lượt thu`,
-          count: items.length,
+          value,
+          detail: `${count} lượt thu`,
+          count,
         };
       });
     }
@@ -250,13 +266,13 @@ export function ReportsPage() {
     if (period === "6months") {
       return Array.from({ length: 6 }, (_, idx) => {
         const ym = shiftYearMonth(currentYm, idx - 5);
-        const items = paid.filter((p) => localDate(p.paidAt).startsWith(ym));
+        const { value, count } = totals.get(ym) ?? empty;
         return {
           label: `${ym.slice(5, 7)}/${ym.slice(2, 4)}`,
           fullLabel: formatMonthVi(ym),
-          value: items.reduce((s, p) => s + p.amount, 0),
-          detail: `${items.length} giao dịch`,
-          count: items.length,
+          value,
+          detail: `${count} giao dịch`,
+          count,
         };
       });
     }
@@ -264,19 +280,18 @@ export function ReportsPage() {
     // "all": show chronological months covering existing data (at least last 6 months up to currentYm)
     const monthSet = new Set<string>();
     for (let i = 5; i >= 0; i--) monthSet.add(shiftYearMonth(currentYm, -i));
-    for (const p of paid) {
-      const ym = localDate(p.paidAt).slice(0, 7);
+    for (const ym of totals.keys()) {
       if (ym) monthSet.add(ym);
     }
     const sortedMonths = [...monthSet].sort().slice(-12);
     return sortedMonths.map((ym) => {
-      const items = paid.filter((p) => localDate(p.paidAt).startsWith(ym));
+      const { value, count } = totals.get(ym) ?? empty;
       return {
         label: `${ym.slice(5, 7)}/${ym.slice(2, 4)}`,
         fullLabel: formatMonthVi(ym),
-        value: items.reduce((s, p) => s + p.amount, 0),
-        detail: `${items.length} giao dịch`,
-        count: items.length,
+        value,
+        detail: `${count} giao dịch`,
+        count,
       };
     });
   }, [currentYm, month, paid, period, today]);
@@ -338,10 +353,10 @@ export function ReportsPage() {
       return true;
     });
     const periodTotal = periodAllLots.reduce((s, p) => s + p.amount, 0);
+    const byLot = paymentTotals(periodAllLots, (p) => p.lotId);
     return data.lots
       .map((l) => {
-        const items = periodAllLots.filter((p) => p.lotId === l.id);
-        const val = items.reduce((s, p) => s + p.amount, 0);
+        const { value: val, count } = byLot.get(l.id) ?? { value: 0, count: 0 };
         const share =
           periodTotal > 0 ? Math.round((val / periodTotal) * 100) : 0;
         return {
@@ -349,7 +364,7 @@ export function ReportsPage() {
           label: l.name,
           area: l.area,
           value: val,
-          count: items.length,
+          count,
           share,
           occupied: l.occupied,
           capacity: l.capacity,

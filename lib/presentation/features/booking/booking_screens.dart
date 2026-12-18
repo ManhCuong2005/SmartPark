@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
 import 'booking_availability_notice.dart';
+import 'booking_flow.dart';
+import 'booking_widgets.dart';
+import '../../../shared/widgets/parking_banner.dart';
 
 class CapacitySelectionScreen extends StatelessWidget {
   const CapacitySelectionScreen({super.key, required this.repository});
@@ -20,25 +23,12 @@ class CapacitySelectionScreen extends StatelessWidget {
     ),
     child: Column(
       children: [
-        PageHeading('Chỗ còn lại', subtitle: repository.lot.name),
+        const PageHeading('Chỗ còn lại'),
         Padding(
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
           child: Column(
             children: [
-              ParkCard(
-                color: ParkColors.paleBlue,
-                child: Column(
-                  children: [
-                    Text(
-                      '${displayDate(repository.date)} ${clock(repository.start)} → ${displayDate(repository.endDate)} ${clock(repository.end)}',
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Đổi thời gian hoặc xe'),
-                    ),
-                  ],
-                ),
-              ),
+              BookingPreview(repository: repository),
               const SizedBox(height: 20),
               BookingAvailabilityNotice(repository: repository),
               if (repository.availabilityLoading)
@@ -65,37 +55,41 @@ class CapacitySelectionScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: ParkCard(
-                    color:
-                        c['kind'] == repository.vehicle.kind
-                            ? ParkColors.paleBlue
-                            : Theme.of(context).colorScheme.surface,
-                    child: ListTile(
-                      leading: Icon(
-                        c['kind'] == 'car'
-                            ? Icons.directions_car
-                            : Icons.two_wheeler,
-                      ),
-                      title: Text(c['kind'] == 'car' ? 'Ô tô' : 'Xe máy'),
-                      subtitle: Text(
-                        'Còn ${c['remaining']} / ${c['capacity']} chỗ trong thời gian đã chọn',
-                      ),
-                      trailing:
-                          c['kind'] == repository.vehicle.kind
-                              ? const Icon(
-                                Icons.check_circle,
-                                color: ParkColors.blue,
-                              )
-                              : null,
+                    child: Row(
+                      children: [
+                        VehicleIcon(c['kind'] as String),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Txt(
+                                c['kind'] == 'car' ? 'Ô tô' : 'Xe máy',
+                                size: 16,
+                                weight: FontWeight.w700,
+                              ),
+                              Txt(
+                                'Còn ${c['remaining']} / ${c['capacity']} chỗ trong thời gian đã chọn',
+                                color:
+                                    repository.remainingCapacity > 0
+                                        ? ParkColors.green
+                                        : Theme.of(context).colorScheme.error,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               if (repository.availabilityReady &&
                   repository.remainingCapacity == 0)
-                const Text(
+                const BookingNote(
                   'Đã hết chỗ cho loại xe đã chọn. Vui lòng đổi thời gian hoặc loại xe.',
+                  warning: true,
                 ),
               const SizedBox(height: 16),
-              const Text(
+              const BookingNote(
                 'Sức chứa được máy chủ kiểm tra lại khi xác nhận vé. Không cần chọn từng ô đỗ.',
               ),
             ],

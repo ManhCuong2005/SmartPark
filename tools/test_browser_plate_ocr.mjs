@@ -32,16 +32,22 @@ try {
    ['yellow plate on car', ['43A-123.45'], false],
    ['motorcycle plate on car', ['59-X1', '123.45'], false, 60],
    ['clutter around plate on car', ['43A-123.45'], false, 60],
+   ['tilted plate on car', ['43A-123.45'], false, 64],
+   ['dim tilted plate on car', ['43A-123.45'], false, 64],
    ['blank frame', [], false],
   ]) {
    const canvas = document.createElement('canvas'); canvas.width = 1280; canvas.height = 720;
    const context = canvas.getContext('2d');
    context.fillStyle = 'white'; context.fillRect(0, 0, 1280, 720);
    if (name.includes('plate on car')) {
-    context.fillStyle='#6a777e'; context.fillRect(0,0,1280,720);
+    const dim = name.startsWith('dim');
+    context.fillStyle=dim ? '#25282c' : '#6a777e'; context.fillRect(0,0,1280,720);
+    if (name.includes('tilted')) {
+     context.translate(640,360); context.rotate(dim ? -.15 : .19); context.translate(-640,-360);
+    }
     const factor=fontSize/86;
     const twoRows=texts.length===2;
-    context.fillStyle=name.startsWith('yellow')?'#ffdf3a':'white';
+    context.fillStyle=dim?'#878787':name.startsWith('yellow')?'#ffdf3a':'white';
     context.fillRect(640-320*factor,twoRows?250:390-110*factor,640*factor,twoRows?210:160*factor);
     if(name.startsWith('clutter')){
      context.fillStyle='white'; context.font='bold 30px Arial'; context.textAlign='center';
@@ -65,9 +71,14 @@ try {
   const plate = result.lines.map(line => line.text).join('').replace(/[^A-Z0-9]/g, '');
   assert.equal(plate, result.name.startsWith('motorcycle') ? '59X112345' : '43A12345', result.name);
   assert.ok(result.lines.every(line => line.left >= .1 && line.right <= .9 && line.top >= .25 && line.bottom <= .75));
+  if (result.name.includes('tilted')) {
+   const line = result.lines[0];
+   assert.ok(line.characterHeight > .035 && line.characterHeight < .08);
+   assert.ok(line.bottom - line.top > line.characterHeight * 1.5, 'restore tilted bounds in preview');
+  }
  }
  console.log(JSON.stringify(results));
- console.log('PASS browser OCR: one row, two rows, mirrored webcam, plates on darker car backgrounds, blank-frame rejection');
+ console.log('PASS browser OCR: one row, two rows, mirrored webcam, dim and tilted plates, blank-frame rejection');
 } finally {
  await browser?.close();
  await new Promise(resolve => server.close(resolve));

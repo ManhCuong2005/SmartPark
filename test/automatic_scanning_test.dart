@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartpark/data/scan_feedback.dart';
@@ -127,6 +128,15 @@ void main() {
       const near = PlateLine('43A-123.45', .2, .46, .65, .55);
       const far = PlateLine('43A-999.99', .6, .28, .8, .30);
       expect(scanCandidates([far]), isEmpty);
+      const tilted = PlateLine(
+        '43B-678.90',
+        .15,
+        .28,
+        .70,
+        .44,
+        uprightHeight: .025,
+      );
+      expect(scanCandidates([tilted]), isEmpty);
       expect(scanCandidates([near, far]), ['43A12345']);
       const second = PlateLine('43B-678.90', .4, .28, .7, .33);
       expect(scanCandidates([near, second]), ['43A12345']);
@@ -221,6 +231,7 @@ void main() {
   test(
     'unusable frames reset consensus rather than confirming noisy OCR',
     () async {
+      var now = DateTime.utc(2026);
       var calls = 0;
       final feedback = TestScanFeedback();
       final scanner = AutomaticScanController(
@@ -231,6 +242,7 @@ void main() {
         feedback: feedback,
         preferences: await SharedPreferences.getInstance(),
         storageKey: 'scan',
+        clock: () => now,
       );
       addTearDown(scanner.dispose);
       await scanner.acceptFrame(['43A12345']);
@@ -242,6 +254,9 @@ void main() {
       await scanner.acceptFrame(['43A12345']);
       expect(calls, 1);
       expect(feedback.chimes, 1);
+      await scanner.acceptFrame(['43A12345']);
+      expect(scanner.status, 'Xe vào hợp lệ');
+      now = now.add(const Duration(seconds: 2));
       for (var i = 0; i < 10; i++) {
         await scanner.acceptFrame(['43A12345']);
       }
@@ -249,6 +264,65 @@ void main() {
       expect(scanner.status, 'Đã xử lý biển số này · Chờ xe tiếp theo');
     },
   );
+  test(
+    'best image follows the matching votes only, new car scans immediately',
+    () async {
+      final sent = <String>[];
+      final prefs = await SharedPreferences.getInstance();
+      final scanner = AutomaticScanController(
+        execute: (_, plate) async {
+          sent.add(plate);
+          return {
+            'action': 'entered',
+            'booking': {'vehicle_kind': 'car'},
+          };
+        },
+        feedback: TestScanFeedback(),
+        preferences: prefs,
+        storageKey: 'scan',
+        clock: () => DateTime.utc(2026),
+      );
+      addTearDown(scanner.dispose);
+      PlateCapture sample(int peak) =>
+          PlateCapture(3, 3, Uint8List(9)..[4] = peak);
+      final sharp = sample(200);
+      const a = '43A12345', b = '43B12345';
+      await scanner.acceptFrame([a], capture: () => sample(20));
+      expect(scanner.status, endsWith('1/3'));
+      await scanner.acceptFrame([b], capture: () => sample(255));
+      await scanner.acceptFrame([a], capture: () => sharp);
+      expect(scanner.status, endsWith('2/3'));
+      await scanner.acceptFrame([a, b], capture: () => fail('ambiguous'));
+      await scanner.acceptFrame([a], capture: () => sample(80));
+      expect(scanner.capture, same(sharp));
+      expect(scanner.vehicle, 'Ô tô');
+      expect(prefs.getKeys(), {'scan:last'});
+      await scanner.acceptFrame([a], capture: () => fail('blocked'));
+      await scanner.acceptFrame([b]);
+      expect(scanner.capture, isNull);
+      expect(scanner.vehicle, isNull);
+      await scanner.acceptFrame([b]);
+      expect(sent, [a]);
+      await scanner.acceptFrame([b], capture: () => sample(100));
+      expect(sent, [a, b]);
+      scanner.pause(true);
+      expect(scanner.capture, isNull);
+    },
+  );
+  test('old images expire with their votes', () {
+    final votes = PlateConsensus();
+    final now = DateTime.utc(2026);
+    const plate = '43A12345';
+    votes.observe(
+      [plate],
+      now,
+      capture: () => PlateCapture(3, 3, Uint8List(9)),
+    );
+    for (var i = 0; i < 5; i++) {
+      votes.observe([], now);
+    }
+    expect(votes.bestCapture(plate), isNull);
+  });
   test(
     'rejection waits for speech completion and then five full seconds',
     () async {

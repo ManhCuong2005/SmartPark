@@ -23,6 +23,9 @@ class AutomaticScanController extends ChangeNotifier {
   Json? _pending;
   bool busy = false, stopped = false, fatal = false, _closed = false;
   String status = 'Đưa biển số vào khung quét', plate = '';
+  PlateCapture? capture;
+  String? vehicle;
+  DateTime? _showResultUntil;
   DateTime? retryAfter;
   bool get hasPending => _pending != null;
   bool get readyForFrame =>
@@ -50,36 +53,74 @@ class AutomaticScanController extends ChangeNotifier {
   void pause(bool value) {
     stopped = value;
     _consensus.reset();
+    if (value) {
+      capture = null;
+      vehicle = null;
+      _showResultUntil = null;
+      if (!busy && !fatal && !hasPending) {
+        plate = '';
+        status = 'Đưa biển số vào khung quét';
+      }
+      _notify();
+    }
   }
 
-  Future<void> acceptFrame(List<String>? candidates) async {
+  void _showFrame(String nextPlate, String nextStatus) {
+    if (plate == nextPlate && status == nextStatus) return;
+    if (plate != nextPlate || nextPlate.isEmpty) {
+      capture = null;
+      vehicle = null;
+    }
+    plate = nextPlate;
+    status = nextStatus;
+    _notify();
+  }
+
+  Future<void> acceptFrame(
+    List<String>? candidates, {
+    PlateCapture? Function()? capture,
+  }) async {
     if (!readyForFrame) {
       return;
     }
     if (_pending != null) return _process();
+    final now = _clock();
+    // Keep the result readable while still evaluating every new vehicle.
+    final hold =
+        _showResultUntil != null &&
+        now.isBefore(_showResultUntil!) &&
+        (candidates == null ||
+            candidates.isEmpty ||
+            (candidates.length == 1 && candidates.single == plate));
     if (candidates == null) {
       _consensus.reset();
-      status = 'Ảnh thiếu sáng hoặc thiếu chi tiết. Căn lại biển số.';
-      _notify();
-      return;
-    }
-    final stable = _consensus.observe(candidates, _clock());
-    if (stable == null) {
-      if (candidates.length > 1) {
-        status = 'Chỉ đưa một biển số vào khung quét';
-      } else if (candidates.length == 1) {
-        plate = candidates.single;
-        status =
-            _consensus.isBlocked(plate)
-                ? 'Đã xử lý biển số này · Chờ xe tiếp theo'
-                : 'Đang kiểm tra biển số…';
-      } else {
-        plate = '';
-        status = 'Đang tự quét · Đưa biển số rõ nét vào khung';
+      if (!hold) {
+        _showFrame('', 'Ảnh thiếu sáng hoặc thiếu chi tiết. Căn lại biển số.');
       }
-      _notify();
       return;
     }
+    final stable = _consensus.observe(candidates, now, capture: capture);
+    if (stable == null) {
+      if (hold) return;
+      _showResultUntil = null;
+      if (candidates.length > 1) {
+        _showFrame('', 'Chỉ đưa một biển số vào khung quét');
+      } else if (candidates.length == 1) {
+        final candidate = candidates.single;
+        _showFrame(
+          candidate,
+          _consensus.isBlocked(candidate)
+              ? 'Đã xử lý biển số này · Chờ xe tiếp theo'
+              : 'Đang kiểm tra biển số · ${_consensus.matches(candidate)}/3',
+        );
+      } else {
+        _showFrame('', 'Đang tự quét · Đưa biển số rõ nét vào khung');
+      }
+      return;
+    }
+    this.capture = _consensus.bestCapture(stable);
+    vehicle = null;
+    _consensus.reset();
     _pending = {'id': const Uuid().v4(), 'plate': stable};
     await _process();
   }
@@ -144,6 +185,13 @@ class AutomaticScanController extends ChangeNotifier {
         );
       }
       await _clearPending();
+      final booking = result['booking'];
+      vehicle = switch (booking is Map ? booking['vehicle_kind'] : null) {
+        'car' => 'Ô tô',
+        'motorcycle' => 'Xe máy',
+        _ => null,
+      };
+      _showResultUntil = _clock().add(const Duration(seconds: 2));
       status = switch (result['action']) {
         'entered' => 'Xe vào hợp lệ',
         'exited' => 'Đã thanh toán · Xe ra hợp lệ',
@@ -186,6 +234,8 @@ class AutomaticScanController extends ChangeNotifier {
   void dispose() {
     _closed = true;
     stopped = true;
+    _consensus.reset();
+    capture = null;
     super.dispose();
   }
 }

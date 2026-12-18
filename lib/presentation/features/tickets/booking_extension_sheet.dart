@@ -3,6 +3,8 @@ import '../../../domain/parking_rules.dart';
 import '../../../shared/widgets/park_widgets.dart';
 import '../../park_controller.dart';
 import '../booking/payment_screen.dart';
+import '../booking/booking_widgets.dart';
+import '../../../shared/widgets/parking_banner.dart';
 
 class BookingExtensionSheet extends StatefulWidget {
   const BookingExtensionSheet({
@@ -36,10 +38,10 @@ class _BookingExtensionSheetState extends State<BookingExtensionSheet> {
     return SafeArea(
       child: SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Txt(
                 'Gia hạn thời gian gửi xe',
@@ -47,29 +49,27 @@ class _BookingExtensionSheetState extends State<BookingExtensionSheet> {
                 weight: FontWeight.w700,
               ),
               const SizedBox(height: 12),
-              Text(
-                'Chọn thanh toán ngay hoặc thu khi xe ra ở bước tiếp theo. Thu khi ra yêu cầu số dư lớn hơn 100.000đ; máy chủ kiểm tra sức chứa trước khi xác nhận.',
+              ParkingBanner(
+                label: 'Giờ ra mới',
+                title:
+                    '${clock(TimeOfDay.fromDateTime(until))} · ${displayDate(until)}',
+                tag: widget.booking['plate'] as String,
+                icon: Icons.more_time_rounded,
               ),
               const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final h in [1, 2, 4])
-                    ChoiceChip(
-                      label: Text('+$h giờ'),
-                      selected: hours == h,
-                      onSelected:
-                          submitting ? null : (_) => setState(() => hours = h),
-                    ),
-                ],
+              HourChoices(
+                minutes: hours * 60,
+                options: const [1, 2, 4],
+                onSelect: submitting ? null : (h) => setState(() => hours = h),
               ),
-              const SizedBox(height: 16),
               DetailRow(
-                'Giờ ra mới',
-                '${displayDate(until)} ${clock(TimeOfDay.fromDateTime(until))}',
+                'Phí còn lại dự kiến đến giờ mới',
+                money(expected),
+                last: true,
               ),
-              DetailRow('Phí còn lại dự kiến đến giờ mới', money(expected)),
+              const BookingNote(
+                'Bạn có thể trả ngay hoặc khi xe ra nếu số dư trên 100.000đ. Hệ thống sẽ kiểm tra chỗ trống trước khi xác nhận.',
+              ),
               const SizedBox(height: 16),
               AsyncParkButton(
                 'Tiếp tục thanh toán gia hạn',

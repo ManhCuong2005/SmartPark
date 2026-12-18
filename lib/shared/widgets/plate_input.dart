@@ -23,6 +23,7 @@ class _PlateInputState extends State<PlateInput> {
     children: [
       ParkButton(
         busy ? 'Đang nhận diện…' : 'Chụp biển số · AI OCR',
+        secondary: true,
         onPressed:
             busy
                 ? null
@@ -59,16 +60,21 @@ class _PlateInputState extends State<PlateInput> {
             ),
         ],
       ),
+      const SizedBox(height: 14),
       TextField(
         controller: widget.controller,
         textCapitalization: TextCapitalization.characters,
         decoration: const InputDecoration(
-          labelText: 'Biển số thực tế · có thể sửa',
+          labelText: 'Biển số thực tế',
+          prefixIcon: Icon(Icons.pin_outlined),
         ),
       ),
       const SizedBox(height: 12),
-      const Text(
-        'Đối chiếu biển số thực tế và sửa kết quả OCR trước khi xác nhận.',
+      const Txt(
+        'Bạn có thể nhập tay hoặc sửa kết quả quét. Hãy đối chiếu biển số trước khi xác nhận.',
+        size: 13,
+        color: ParkColors.muted,
+        height: 1.4,
       ),
     ],
   );

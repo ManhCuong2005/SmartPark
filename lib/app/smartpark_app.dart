@@ -7,34 +7,54 @@ import '../presentation/features/auth/auth_screens.dart';
 import '../presentation/features/parking/parking_screens.dart';
 import '../presentation/features/parking/parking_reports_screen.dart';
 import '../presentation/features/booking/booking_screens.dart';
+import '../presentation/features/chat/parking_chat_screen.dart';
 import '../presentation/features/tickets/ticket_screens.dart';
 import '../presentation/features/account/account_screens.dart';
 import '../presentation/features/account/wallet_screen.dart';
 import '../presentation/features/staff/automatic_scanner_screen.dart';
+import '../presentation/features/staff/staff_gate_screen.dart';
 
 class SmartParkApp extends ConsumerWidget {
-  const SmartParkApp({super.key, this.staff = false, this.initialRoute});
-  final bool staff;
+  const SmartParkApp({
+    super.key,
+    this.staff = false,
+    this.kiosk = false,
+    this.initialRoute,
+  });
+  final bool staff, kiosk;
   final String? initialRoute;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final repository = ref.watch(parkControllerProvider);
+    final repository =
+        ref
+            .watch(
+              parkControllerProvider.select(
+                (c) => (c, c.signedIn, c.online, c.error != null),
+              ),
+            )
+            .$1;
     final navigatorKey = ref.watch(appNavigatorKeyProvider);
-    final notification = repository.notificationToOpen;
-    if (notification != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (repository.notificationToOpen != notification) return;
-        repository.notificationToOpen = null;
-        if (repository.signedIn) {
-          navigatorKey.currentState?.pushNamed('/tickets/detail');
-        }
-      });
+    void openNotification() {
+      final notification = repository.notificationToOpen;
+      if (notification != null && !staff) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (repository.notificationToOpen != notification) return;
+          repository.notificationToOpen = null;
+          if (repository.signedIn) {
+            navigatorKey.currentState?.pushNamed('/tickets/detail');
+          }
+        });
+      }
     }
+
+    openNotification();
+    ref.listen(parkControllerProvider, (_, __) => openNotification());
     Widget guard(Widget view, {bool staffOnly = false}) {
       if (!repository.signedIn) {
         return AuthScreen(repository: repository, staff: staffOnly || staff);
       }
-      if (staffOnly && !repository.canStaff) {
+      if (staffOnly &&
+          !(kiosk ? repository.canStaff : repository.canOperateGate)) {
         return ParkPage(
           child: Column(
             children: [
@@ -66,11 +86,13 @@ class SmartParkApp extends ConsumerWidget {
                     ),
                   ),
                 ),
-              const PageHeading('Cần quyền quản trị'),
-              const Padding(
-                padding: EdgeInsets.all(24),
+              const PageHeading('Quyền vận hành', back: false),
+              Padding(
+                padding: const EdgeInsets.all(24),
                 child: Text(
-                  'Chỉ tài khoản quản trị bãi được khởi động máy quét.',
+                  kiosk
+                      ? 'Chỉ chủ bãi được khởi động máy quét tự động.'
+                      : 'Tài khoản chưa được phân công tại bãi. Hãy liên hệ chủ bãi hoặc đăng nhập lại.',
                 ),
               ),
               TextButton(
@@ -84,9 +106,39 @@ class SmartParkApp extends ConsumerWidget {
       return view;
     }
 
+    void openChat(BuildContext context) {
+      final actor = repository.userId;
+      if (actor == null) return;
+      ParkingChatScreen.show(
+        context,
+        (_) => Consumer(
+          builder: (context, ref, _) {
+            if (ref.watch(parkControllerProvider.select((c) => c.userId)) !=
+                actor) {
+              return Center(
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Phiên đã kết thúc. Đóng chat'),
+                ),
+              );
+            }
+            return ParkingChatScreen(
+              repository: repository,
+              send: ref.read(parkingChatProvider),
+            );
+          },
+        ),
+      );
+    }
+
     return MaterialApp(
       navigatorKey: navigatorKey,
-      title: staff ? 'SmartPark Camera' : 'SmartPark',
+      title:
+          kiosk
+              ? 'SmartPark Camera'
+              : staff
+              ? 'SmartPark Nhân viên'
+              : 'SmartPark',
       debugShowCheckedModeBanner: false,
       theme: parkTheme(),
       darkTheme: parkTheme(dark: true),
@@ -131,18 +183,27 @@ class SmartParkApp extends ConsumerWidget {
             ],
           ),
       routes: <String, WidgetBuilder>{
-        '/': (_) => const SplashScreen(),
+        '/':
+            (_) =>
+                staff
+                    ? AuthScreen(repository: repository, staff: true)
+                    : const SplashScreen(),
         '/onboarding': (_) => const OnboardingScreen(),
         '/login': (_) => AuthScreen(repository: repository),
         '/register': (_) => AuthScreen(repository: repository, register: true),
         '/staff/login': (_) => AuthScreen(repository: repository, staff: true),
-        '/home': (_) => guard(HomeScreen(repository: repository)),
+        '/home':
+            (context) => guard(
+              HomeScreen(
+                repository: repository,
+                onOpenChat: staff ? null : () => openChat(context),
+              ),
+            ),
         // The base map is public. Private vehicles/tickets and booking actions
         // remain protected; lot records still come from the authenticated API.
         '/parking/map':
             (_) => ParkingMapScreen(
               repository: repository,
-              locationService: ref.read(locationServiceProvider),
               tileProviderFactory: ref.read(mapTileProviderFactoryProvider),
             ),
         '/parking/list':
@@ -170,16 +231,17 @@ class SmartParkApp extends ConsumerWidget {
         '/help': (_) => const HelpScreen(),
         '/reports': (_) => guard(ParkingReportsScreen(repository: repository)),
         '/sync': (_) => guard(SyncQueueScreen(repository: repository)),
-        '/staff/home':
-            (_) => guard(
-              StaffScannerScreen(repository: repository),
-              staffOnly: true,
-            ),
-        '/staff/scan':
-            (_) => guard(
-              StaffScannerScreen(repository: repository),
-              staffOnly: true,
-            ),
+        for (final name in ['/staff/home', '/staff/scan'])
+          name:
+              (_) => guard(
+                kiosk
+                    ? StaffScannerScreen(repository: repository)
+                    : StaffGateScreen(
+                      key: ValueKey(repository.userId),
+                      repository: repository,
+                    ),
+                staffOnly: true,
+              ),
       }.map(
         (route, builder) => MapEntry(
           route,

@@ -202,8 +202,10 @@ void main() {
     'active page highlights current ticket and shows two recent visits',
     (tester) async {
       await mountHistory(tester);
-      expect(find.text('ĐANG SỬ DỤNG'), findsOneWidget);
-      expect(find.text('Vị trí A07'), findsOneWidget);
+      expect(find.text('Đang gửi xe'), findsOneWidget);
+      expect(find.text('Vị trí A07'), findsNothing);
+      expect(find.text('43A12345'), findsOneWidget);
+      expect(find.text('Xem vé'), findsOneWidget);
       expect(find.text('Tạm tính'), findsOneWidget);
       expect(find.text('Gần đây'), findsOneWidget);
       expect(
@@ -224,7 +226,7 @@ void main() {
     'archive can filter cancellations and search without leaking old query',
     (tester) async {
       await mountHistory(tester);
-      await tester.tap(find.text('Đã hoàn thành'));
+      await tester.tap(find.text('Lịch sử'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('history-search')),
@@ -240,16 +242,16 @@ void main() {
         findsNothing,
       );
       await tester.enterText(find.byKey(const ValueKey('history-search')), '');
-      await tester.tap(find.text('Đã hủy (1)'));
+      await tester.tap(find.text('Đã hủy'));
       await tester.pumpAndSettle();
       expect(find.text('Đã hủy · Không thu phí'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('history-ended-recent-one')),
         findsNothing,
       );
-      await tester.tap(find.text('Đang hoạt động'));
+      await tester.tap(find.text('Hiện tại'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Đã hoàn thành'));
+      await tester.tap(find.text('Lịch sử'));
       await tester.pumpAndSettle();
       expect(
         tester
@@ -273,7 +275,85 @@ void main() {
     expect(state.selectedBookingId, 'active');
     expect(find.text('Vé điện tử SmartPark'), findsOneWidget);
     expect(find.textContaining('Camera tự quét biển số'), findsOneWidget);
+    expect(find.text('Gia hạn thời gian'), findsOneWidget);
+    expect(find.text('Hủy đặt chỗ'), findsNothing);
+    await captureReview(tester, 'ticket-detail');
+    await tester.tap(find.byTooltip('Quay lại'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vé của tôi'), findsOneWidget);
   });
+
+  testWidgets(
+    'upcoming ticket is visible alongside parked car and keeps cancel confirmation',
+    (tester) async {
+      final backend = HistoryRepository();
+      backend.bookingRows.add({
+        ...historyBooking(
+          'next',
+          'confirmed',
+          start: DateTime(2026, 12, 23, 23, 30),
+        ),
+        'plate': '43B99999',
+        'prepaid': true,
+        'amount': 30000,
+      });
+      final state = await mountHistory(
+        tester,
+        backend: backend,
+        width: 320,
+        dark: true,
+        textScale: 1.35,
+      );
+      expect(find.text('Hiện tại (2)'), findsOneWidget);
+      await tester.ensureVisible(find.text('43B99999'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('43B99999'));
+      await tester.pumpAndSettle();
+      expect(state.selectedBookingId, 'next');
+      expect(find.text('23/12/2026'), findsOneWidget);
+      expect(find.text('24/12/2026'), findsOneWidget);
+      expect(find.text('Gia hạn thời gian'), findsNothing);
+      await tester.ensureVisible(find.text('Hủy đặt chỗ'));
+      await tester.tap(find.text('Hủy đặt chỗ'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('hoàn vào số dư gửi xe'), findsOneWidget);
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      expect(state.ticket!['status'], 'confirmed');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'expired tickets are searchable by formatted plate, with no active actions',
+    (tester) async {
+      final backend = HistoryRepository();
+      backend.bookingRows.add({
+        ...historyBooking('expired', 'expired'),
+        'plate': '43B56789',
+      });
+      await mountHistory(tester, backend: backend);
+      await tester.tap(find.text('Xem tất cả'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('history-search')),
+        '43B-567.89',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Hết hạn · Chưa sử dụng'), findsOneWidget);
+      expect(find.text('24.000đ'), findsNothing);
+      await tester.tap(find.byTooltip('Xóa tìm kiếm'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hết hạn'));
+      await tester.pumpAndSettle();
+      expect(find.text('24.000đ'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('history-ended-expired')));
+      await tester.pumpAndSettle();
+      expect(find.text('Hủy đặt chỗ'), findsNothing);
+      expect(find.text('Gia hạn thời gian'), findsNothing);
+      expect(find.textContaining('Camera tự quét'), findsNothing);
+    },
+  );
 
   testWidgets('long archive builds visible cards lazily', (tester) async {
     final backend =
@@ -287,7 +367,7 @@ void main() {
               ),
           ];
     await mountHistory(tester, backend: backend);
-    await tester.tap(find.text('Đã hoàn thành'));
+    await tester.tap(find.text('Lịch sử'));
     await tester.pumpAndSettle();
     final cards = find.byWidgetPredicate(
       (w) => w is ParkCard && w.key.toString().contains('history-ended-'),
@@ -306,7 +386,7 @@ void main() {
       await mountHistory(tester, width: width, dark: true, textScale: 1.35);
       expect(tester.takeException(), isNull);
       await captureReview(tester, 'history-dark-${width.toInt()}');
-      await tester.tap(find.text('Đã hoàn thành'));
+      await tester.tap(find.text('Lịch sử'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
@@ -318,9 +398,11 @@ void main() {
     await mountHistory(tester, backend: HistoryRepository()..bookingRows = []);
     expect(find.text('Chưa có vé đang hoạt động'), findsOneWidget);
     expect(find.byKey(const ValueKey('history-active-active')), findsNothing);
-    await tester.tap(find.text('Đã hoàn thành'));
+    expect(find.text('Tìm bãi đỗ'), findsOneWidget);
+    await captureReview(tester, 'ticket-empty');
+    await tester.tap(find.text('Lịch sử'));
     await tester.pumpAndSettle();
-    expect(find.text('Chưa có lượt gửi xe hoàn thành'), findsOneWidget);
+    expect(find.text('Chưa có lịch sử gửi xe'), findsOneWidget);
     await captureReview(tester, 'history-empty-390');
   });
 }

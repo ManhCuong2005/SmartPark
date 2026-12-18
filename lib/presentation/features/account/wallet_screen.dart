@@ -108,27 +108,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
           constraints: const BoxConstraints(maxWidth: 480),
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 16, 16, 12),
-                child: Row(
-                  children: [
-                    const BackButton(),
-                    const SizedBox(width: 4),
-                    const Expanded(
-                      child: Text(
-                        'Số dư gửi xe',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    IconButton.filledTonal(
-                      tooltip: 'Làm mới số dư',
-                      onPressed: _busy ? null : _refresh,
-                      icon: const Icon(Icons.refresh_rounded),
-                    ),
-                  ],
+              PageHeading(
+                'Số dư gửi xe',
+                trailing: IconButton(
+                  tooltip: 'Làm mới số dư',
+                  onPressed: _busy ? null : _refresh,
+                  icon: Icon(
+                    Icons.refresh_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                 ),
               ),
               Expanded(
@@ -136,7 +124,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                   onRefresh: _refresh,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
                     children: [
                       WalletBalanceCard(
                         balanceText:
@@ -200,15 +188,11 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                             padding: EdgeInsets.symmetric(vertical: 18),
                             child: Column(
                               children: [
-                                Icon(
-                                  Icons.receipt_long_outlined,
-                                  size: 36,
-                                  color: ParkColors.muted,
-                                ),
+                                Icon(Icons.receipt_long_outlined, size: 36),
                                 SizedBox(height: 12),
-                                Text(
+                                Txt(
                                   'Chưa có giao dịch nạp tiền',
-                                  style: TextStyle(color: ParkColors.muted),
+                                  color: ParkColors.muted,
                                 ),
                               ],
                             ),
@@ -246,9 +230,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
             labelText: 'Số tiền nạp',
             hintText: 'Nhập số tiền',
             suffixText: 'VNĐ',
-            suffixStyle: TextStyle(fontSize: 13, color: ParkColors.muted),
+            suffixStyle: TextStyle(fontSize: 13),
             helperText: 'Từ 2.000đ đến 5.000.000đ',
-            helperStyle: TextStyle(fontSize: 12, color: ParkColors.muted),
+            helperMaxLines: 2,
           ),
         ),
         const SizedBox(height: 16),
@@ -264,6 +248,17 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                       label: Text(money(amount)),
                       selected: int.tryParse(value.text) == amount,
                       showCheckmark: false,
+                      selectedColor: ParkColors.blue,
+                      backgroundColor:
+                          Theme.of(context).scaffoldBackgroundColor,
+                      labelStyle: TextStyle(
+                        color:
+                            int.tryParse(value.text) == amount
+                                ? Colors.white
+                                : Theme.of(context).colorScheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      side: BorderSide(color: Theme.of(context).dividerColor),
                       onSelected:
                           _busy
                               ? null
@@ -310,11 +305,14 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
         const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.open_in_new_rounded, size: 14, color: ParkColors.muted),
+            Icon(Icons.open_in_new_rounded, size: 14),
             SizedBox(width: 6),
-            Text(
-              'Thanh toán qua payOS',
-              style: TextStyle(fontSize: 12, color: ParkColors.muted),
+            Flexible(
+              child: Txt(
+                'Thanh toán qua payOS',
+                size: 12,
+                color: ParkColors.muted,
+              ),
             ),
           ],
         ),
@@ -339,12 +337,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
             : url == null
             ? 'Chưa tạo được QR'
             : 'Chờ thanh toán';
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final tone =
         paid
-            ? ParkColors.green
+            ? (dark ? const Color(0xFF62DBB6) : ParkColors.green)
             : expired || cancelled
-            ? ParkColors.muted
-            : const Color(0xFFAD6817);
+            ? Theme.of(context).colorScheme.onSurfaceVariant
+            : dark
+            ? const Color(0xFFFFC878)
+            : const Color(0xFF994600);
     final date =
         DateTime.tryParse(row['created_at'] as String? ?? '')?.toLocal();
     return Padding(
@@ -384,18 +385,16 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                           fontWeight: FontWeight.w700,
                           color:
                               paid
-                                  ? ParkColors.green
+                                  ? tone
                                   : Theme.of(context).colorScheme.onSurface,
                         ),
                       ),
                       if (date != null) ...[
                         const SizedBox(height: 4),
-                        Text(
+                        Txt(
                           '${displayDate(date)} · ${clock(TimeOfDay.fromDateTime(date))}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: ParkColors.muted,
-                          ),
+                          size: 12,
+                          color: ParkColors.muted,
                         ),
                       ],
                     ],
@@ -427,10 +426,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                     ),
                   ),
                 ),
-                Text(
-                  'Mã nạp $orderCode',
-                  style: const TextStyle(fontSize: 12, color: ParkColors.muted),
-                ),
+                Txt('Mã nạp $orderCode', size: 12, color: ParkColors.muted),
               ],
             ),
             if (!paid && url != null) ...[

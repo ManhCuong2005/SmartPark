@@ -48,9 +48,14 @@ class Txt extends StatelessWidget {
     style: TextStyle(
       fontSize: size,
       color:
-          Theme.of(context).brightness == Brightness.dark &&
-                  color == ParkColors.ink
-              ? Theme.of(context).colorScheme.onSurface
+          Theme.of(context).brightness == Brightness.dark
+              ? switch (color) {
+                ParkColors.ink => Theme.of(context).colorScheme.onSurface,
+                ParkColors.muted => const Color(0xFFB0C0D4),
+                ParkColors.blue => const Color(0xFF91B9FF),
+                ParkColors.green => const Color(0xFF62DBB6),
+                _ => color,
+              }
               : color,
       fontWeight: weight,
       height: height,
@@ -71,23 +76,26 @@ class ParkButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     width: double.infinity,
-    height: 54,
     child: FilledButton(
       onPressed: onPressed,
       style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 54),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         backgroundColor:
             secondary ? Theme.of(context).colorScheme.surface : ParkColors.blue,
-        foregroundColor: secondary ? ParkColors.blue : Colors.white,
+        foregroundColor:
+            secondary ? Theme.of(context).colorScheme.primary : Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           side:
               secondary
-                  ? const BorderSide(color: ParkColors.line)
+                  ? BorderSide(color: Theme.of(context).dividerColor)
                   : BorderSide.none,
         ),
       ),
       child: Text(
         label,
+        textAlign: TextAlign.center,
         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
@@ -115,10 +123,10 @@ class ParkCard extends StatelessWidget {
             ? Theme.of(context).colorScheme.surface
             : color,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: BorderSide(color: borderColor ?? ParkColors.line),
+      borderRadius: BorderRadius.circular(14),
+      side: BorderSide(color: borderColor ?? Theme.of(context).dividerColor),
     ),
-    clipBehavior: Clip.antiAlias,
+    clipBehavior: Clip.hardEdge,
     child: InkWell(
       onTap: onTap,
       child: Padding(padding: padding, child: child),
@@ -131,11 +139,17 @@ class ParkPage extends StatelessWidget {
     super.key,
     required this.child,
     this.bottom,
+    this.floatingActionButton,
+    this.itemBuilder,
+    this.itemCount = 0,
     this.color = ParkColors.light,
     this.padding = EdgeInsets.zero,
   });
   final Widget child;
   final Widget? bottom;
+  final Widget? floatingActionButton;
+  final IndexedWidgetBuilder? itemBuilder;
+  final int itemCount;
   final Color color;
   final EdgeInsets padding;
   @override
@@ -154,7 +168,32 @@ class ParkPage extends StatelessWidget {
             child: Column(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(padding: padding, child: child),
+                  child: Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                      if (itemBuilder == null)
+                        SingleChildScrollView(padding: padding, child: child)
+                      else
+                        CustomScrollView(
+                          slivers: [
+                            SliverToBoxAdapter(child: child),
+                            SliverPadding(
+                              padding: padding,
+                              sliver: SliverList.builder(
+                                itemCount: itemCount,
+                                itemBuilder: itemBuilder!,
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (floatingActionButton != null)
+                        PositionedDirectional(
+                          end: 16,
+                          bottom: 18,
+                          child: floatingActionButton!,
+                        ),
+                    ],
+                  ),
                 ),
                 if (bottom != null) bottom!,
               ],
@@ -171,42 +210,43 @@ class PageHeading extends StatelessWidget {
     this.title, {
     super.key,
     this.subtitle,
+    this.trailing,
     this.back = true,
     this.screen = '16:73',
   });
   final String title, screen;
   final String? subtitle;
+  final Widget? trailing;
   final bool back;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+    padding: const EdgeInsets.fromLTRB(14, 10, 16, 14),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             if (back) ...[
-              Semantics(
-                label: 'Quay lại',
-                button: true,
-                child: InkWell(
-                  onTap: () => Navigator.maybePop(context),
-                  child: Padding(
-                    padding: const EdgeInsets.only(
-                      right: 16,
-                      top: 5,
-                      bottom: 5,
-                    ),
-                    child: FigmaAsset(
-                      screen,
-                      screen.startsWith('27:') ? 'IconBack' : 'IconArrowLeft',
-                      size: 22,
-                    ),
-                  ),
+              IconButton.filledTonal(
+                style: IconButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.primary,
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: .1),
                 ),
+                tooltip: 'Quay lại',
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_rounded),
               ),
+              const SizedBox(width: 8),
             ],
-            Expanded(child: Txt(title, size: 24, weight: FontWeight.w700)),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Txt(title, size: 20, weight: FontWeight.w700),
+              ),
+            ),
+            if (trailing != null) trailing!,
           ],
         ),
         if (subtitle != null) ...[
@@ -261,10 +301,14 @@ class Pill extends StatelessWidget {
   final Widget? icon;
   @override
   Widget build(BuildContext context) => Material(
-    color: color ?? (selected ? ParkColors.blue : Colors.white),
+    color:
+        color ??
+        (selected ? ParkColors.blue : Theme.of(context).colorScheme.surface),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
-      side: BorderSide(color: selected ? ParkColors.blue : ParkColors.line),
+      side: BorderSide(
+        color: selected ? ParkColors.blue : Theme.of(context).dividerColor,
+      ),
     ),
     child: InkWell(
       borderRadius: BorderRadius.circular(12),
@@ -303,8 +347,18 @@ class ParkBottomNav extends StatelessWidget {
             : ['Trang chủ', 'Tìm bãi', 'Vé xe', 'Cá nhân'];
     final icons =
         staff
-            ? ['IconHome', 'IconScan', 'IconGrid', 'IconUser']
-            : ['IconHome', 'IconMap', 'IconTicket', 'IconUser'];
+            ? [
+              Icons.home_outlined,
+              Icons.document_scanner_outlined,
+              Icons.grid_view_rounded,
+              Icons.person_outline_rounded,
+            ]
+            : [
+              Icons.home_outlined,
+              Icons.map_outlined,
+              Icons.confirmation_number_outlined,
+              Icons.person_outline_rounded,
+            ];
     final routes =
         staff
             ? [
@@ -314,15 +368,12 @@ class ParkBottomNav extends StatelessWidget {
               '/staff/account',
             ]
             : ['/home', '/parking/map', '/tickets', '/profile'];
-    final navScreen =
-        staff
-            ? (active == 2 ? '27:191' : '27:42')
-            : ['13:139', '13:236', '16:228', '16:508'][active];
+    final colors = Theme.of(context).colorScheme;
     return Container(
-      height: staff ? 81 : 86,
+      height: 72,
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        border: Border(top: BorderSide(color: ParkColors.line)),
+        border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
       ),
       child: Row(
         children: List.generate(
@@ -335,38 +386,38 @@ class ParkBottomNav extends StatelessWidget {
                     routes[i],
                     (r) => false,
                   ),
-              child: Column(
-                children: [
-                  Container(
-                    height: 3,
-                    width: 32,
-                    decoration: BoxDecoration(
-                      color: active == i ? ParkColors.blue : Colors.transparent,
-                      borderRadius: BorderRadius.circular(2),
+              child: Semantics(
+                selected: active == i,
+                button: true,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icons[i],
+                      size: 25,
+                      color:
+                          active == i
+                              ? colors.primary
+                              : colors.onSurfaceVariant,
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  FigmaAsset(
-                    navScreen,
-                    navScreen == '13:139' && i == 3
-                        ? 'IconUser1'
-                        : navScreen == '16:508' && i == 2
-                        ? 'IconTicket1'
-                        : navScreen == '16:508' && i == 3
-                        ? 'IconUser2'
-                        : navScreen == '27:42' && (i == 1 || i == 2)
-                        ? (i == 1 ? 'IconScan1' : 'IconGrid1')
-                        : icons[i],
-                    size: 23,
-                  ),
-                  const SizedBox(height: 9),
-                  Txt(
-                    labels[i],
-                    size: 11,
-                    weight: active == i ? FontWeight.w600 : FontWeight.w500,
-                    color: active == i ? ParkColors.blue : ParkColors.muted,
-                  ),
-                ],
+                    const SizedBox(height: 4),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Txt(
+                          labels[i],
+                          size: 12,
+                          weight:
+                              active == i ? FontWeight.w700 : FontWeight.w500,
+                          color:
+                              active == i
+                                  ? colors.primary
+                                  : colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -380,8 +431,16 @@ class BottomAction extends StatelessWidget {
   const BottomAction({super.key, required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) =>
-      Padding(padding: const EdgeInsets.fromLTRB(24, 16, 24, 20), child: child);
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surface,
+      border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+      child: child,
+    ),
+  );
 }
 
 void showMessage(BuildContext context, String message) => ScaffoldMessenger.of(
@@ -433,11 +492,13 @@ class AsyncParkButton extends StatefulWidget {
     required this.action,
     this.onSuccess,
     this.enabled = true,
+    this.secondary = false,
   });
   final String label;
   final Future<void> Function() action;
   final VoidCallback? onSuccess;
   final bool enabled;
+  final bool secondary;
   @override
   State<AsyncParkButton> createState() => _AsyncParkButtonState();
 }
@@ -447,6 +508,7 @@ class _AsyncParkButtonState extends State<AsyncParkButton> {
   @override
   Widget build(BuildContext context) => ParkButton(
     busy ? 'Đang xử lý…' : widget.label,
+    secondary: widget.secondary,
     onPressed:
         busy || !widget.enabled
             ? null

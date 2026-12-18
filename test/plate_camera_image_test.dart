@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartpark/data/plate_camera_image.dart';
+import 'package:smartpark/domain/plate_scanning.dart';
 
 // Exercise native pixel layouts without invoking a camera or ML Kit.
 CameraImage frame(List<Map<String, dynamic>> planes, {int format = 35}) =>
@@ -14,6 +15,27 @@ CameraImage.fromPlatformData({
 });
 
 void main() {
+  test('capture stays upright for all rotations and clamps to guide', () {
+    final bytes = Uint8List.fromList(List.generate(24, (i) => i));
+    final guide = PlateCameraImage(bytes, 6, 4, 6, .1, .25, .8, .5, true);
+    const bounds = PlateLine('', .1, .25, .9, .75);
+    for (final (degrees, first, last) in [
+      (0, 0, 23),
+      (90, 18, 5),
+      (180, 23, 0),
+      (270, 5, 18),
+    ]) {
+      final shot = guide.capture(bounds, degrees)!;
+      expect(shot.width, degrees % 180 == 0 ? 6 : 4);
+      expect(shot.gray.first, first);
+      expect(shot.gray.last, last);
+    }
+  });
+  test('sample bounds memory for high resolution frames', () {
+    final shot = samplePlate(1920, 1080, (x, y) => 140)!;
+    expect([shot.width, shot.height], [320, 180]);
+    expect(shot.sharpness, 0);
+  });
   test(
     'crops padded three-plane YUV and preserves interleaved V/U samples',
     () {
@@ -89,5 +111,9 @@ void main() {
     expect([crop.width, crop.height, crop.bytesPerRow], [10, 16, 40]);
     expect(crop.bytes.length, 10 * 16 * 4);
     expect(crop.usable, false);
+    expect(
+      crop.capture(const PlateLine('', .1, .25, .9, .75), 90)!.gray,
+      everyElement(255),
+    );
   });
 }

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../../shared/widgets/park_widgets.dart';
+import 'booking_widgets.dart';
 import '../../park_controller.dart';
 
 class BookingAvailabilityNotice extends StatelessWidget {
@@ -10,27 +10,17 @@ class BookingAvailabilityNotice extends StatelessWidget {
     final conflict = repository.vehicleConflict;
     if (conflict == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: ParkCard(
-        color: ParkColors.paleBlue,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Txt(
-              'Xe đã có lịch trùng giờ',
-              color: ParkColors.blue,
-              weight: FontWeight.w700,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              repository.vehicleConflictMessage,
-              style: const TextStyle(color: ParkColors.navy),
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                if (ModalRoute.of(context)?.settings.name != '/booking/time')
-                  TextButton(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Semantics(
+        liveRegion: true,
+        child: BookingNote(
+          repository.vehicleConflictMessage,
+          title: 'Xe đã có lịch trùng giờ',
+          warning: true,
+          action:
+              ModalRoute.of(context)?.settings.name == '/booking/time'
+                  ? null
+                  : TextButton(
                     onPressed:
                         () => Navigator.popUntil(
                           context,
@@ -40,9 +30,6 @@ class BookingAvailabilityNotice extends StatelessWidget {
                         ),
                     child: const Text('Đổi xe hoặc giờ'),
                   ),
-              ],
-            ),
-          ],
         ),
       ),
     );

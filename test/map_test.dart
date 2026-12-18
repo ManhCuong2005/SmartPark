@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smartpark/app/providers.dart';
 import 'package:smartpark/app/smartpark_app.dart';
 import 'package:smartpark/core/config/map_config.dart';
-import 'package:smartpark/domain/location_service.dart';
 import 'package:smartpark/presentation/features/parking/map_load_state.dart';
 import 'package:smartpark/presentation/park_controller.dart';
 import 'support/test_repository.dart';
@@ -33,17 +32,6 @@ Json mapLot(String id, double? lat, double? lng) => {
   'latitude': lat,
   'longitude': lng,
 };
-
-class TestLocation implements LocationService {
-  int calls = 0;
-  Future<GeoPosition> Function() resolve =
-      () async => const GeoPosition(16.07, 108.23);
-  @override
-  Future<GeoPosition> currentPosition() {
-    calls++;
-    return resolve();
-  }
-}
 
 class TestTiles extends TileProvider {
   bool failing = false;
@@ -73,7 +61,6 @@ Future<ParkController> mountMap(
   WidgetTester tester, {
   required MapRepository backend,
   required TestTiles tiles,
-  TestLocation? location,
   double width = 390,
   bool dark = false,
 }) async {
@@ -88,7 +75,6 @@ Future<ParkController> mountMap(
       overrides: [
         parkControllerProvider.overrideWith((ref) => controller),
         mapTileProviderFactoryProvider.overrideWithValue(() => tiles),
-        locationServiceProvider.overrideWithValue(location ?? TestLocation()),
         themeModeProvider.overrideWith(
           (ref) => dark ? ThemeMode.dark : ThemeMode.light,
         ),
@@ -203,7 +189,7 @@ void main() {
   });
 
   testWidgets(
-    'selecting a marker updates selected lot without recreating tiles',
+    'pins preview a lot locally and only book on demand without reloading tiles',
     (tester) async {
       final backend =
           MapRepository()
@@ -215,9 +201,18 @@ void main() {
       final controller = await mountMap(tester, backend: backend, tiles: tiles);
       final base = tester.widget<TileLayer>(find.byType(TileLayer));
       final requests = tiles.requests;
+      final before = controller.selectedLotId;
+      expect(find.text('Bãi one'), findsNothing);
+      expect(find.text('Bãi two'), findsNothing);
+      expect(find.text('Đặt chỗ'), findsNothing);
+      expect(find.text('Vị trí của tôi'), findsNothing);
+      expect(find.text('Danh sách'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('map-lot-two')));
       await tester.pumpAndSettle();
-      expect(controller.selectedLotId, 'two');
+      expect(controller.selectedLotId, before);
+      expect(find.text('Bãi two'), findsOneWidget);
+      expect(find.text('Địa chỉ two'), findsOneWidget);
+      expect(find.text('Đặt chỗ'), findsOneWidget);
       expect(
         identical(base, tester.widget<TileLayer>(find.byType(TileLayer))),
         isTrue,
@@ -225,6 +220,10 @@ void main() {
       expect(tiles.requests, requests);
       expect(base.panBuffer, 0);
       expect(base.resolvedRetinaMode, RetinaMode.disabled);
+      await tester.tap(find.text('Đặt chỗ'));
+      await tester.pumpAndSettle();
+      expect(controller.selectedLotId, 'two');
+      expect(find.text('Chọn thời gian'), findsOneWidget);
     },
   );
 
@@ -237,7 +236,7 @@ void main() {
           ];
     await mountMap(tester, backend: backend, tiles: TestTiles());
     expect(find.byType(FlutterMap), findsOneWidget);
-    expect(find.text('0 bãi có vị trí trên bản đồ'), findsOneWidget);
+    expect(find.text('Đặt chỗ'), findsNothing);
     expect(
       tester.widget<MarkerLayer>(find.byType(MarkerLayer)).markers,
       isEmpty,
@@ -245,55 +244,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('refusing GPS leaves the map usable', (tester) async {
-    final location =
-        TestLocation()
-          ..resolve =
-              () async =>
-                  throw const ParkFailure('Chưa được cấp quyền vị trí.');
-    await mountMap(
-      tester,
-      backend: MapRepository(),
-      tiles: TestTiles(),
-      location: location,
-    );
-    expect(location.calls, 0);
-    await tester.ensureVisible(find.text('Vị trí của tôi'));
-    await tester.tap(find.text('Vị trí của tôi'));
-    await tester.pumpAndSettle();
-    expect(location.calls, 1);
-    expect(find.text('Chưa được cấp quyền vị trí.'), findsOneWidget);
-    expect(find.byType(FlutterMap), findsOneWidget);
-  });
-
-  testWidgets('GPS is requested once and positions the map after completion', (
+  testWidgets('preview can close, switch lots, and react to updated map data', (
     tester,
   ) async {
-    final pending = Completer<GeoPosition>();
-    final location = TestLocation()..resolve = () => pending.future;
-    await mountMap(
+    final backend =
+        MapRepository()
+          ..mapLots = [
+            mapLot('one', 16.06, 108.22),
+            mapLot('two', 16.08, 108.24),
+          ];
+    final controller = await mountMap(
       tester,
-      backend: MapRepository(),
+      backend: backend,
       tiles: TestTiles(),
-      location: location,
     );
-    await tester.ensureVisible(find.text('Vị trí của tôi'));
-    await tester.tap(find.text('Vị trí của tôi'));
-    await tester.pump();
-    final button = tester.widget<TextButton>(
-      find.ancestor(
-        of: find.text('Vị trí của tôi'),
-        matching: find.byWidgetPredicate((widget) => widget is TextButton),
-      ),
-    );
-    expect(button.onPressed, isNull);
-    pending.complete(const GeoPosition(16.09, 108.25));
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    final one = find.byKey(const ValueKey('map-lot-one'));
+    final two = find.byKey(const ValueKey('map-lot-two'));
+    await tap(one);
+    await tap(find.byTooltip('Đóng thông tin bãi'));
+    expect(find.text('Đặt chỗ'), findsNothing);
+    await tap(one);
+    await tester.tapAt(const Offset(20, 100));
+    // flutter_map waits for a possible double-tap before confirming a map tap.
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    expect(location.calls, 1);
-    final map =
-        tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
-    expect(map.camera.center.latitude, closeTo(16.09, .001));
-    expect(map.camera.zoom, 15);
+    expect(find.text('Đặt chỗ'), findsNothing);
+    await tap(one);
+    await tap(two);
+    expect(find.text('Bãi one'), findsNothing);
+    expect(find.text('Bãi two'), findsOneWidget);
+    backend.mapLots.last['name'] = 'Cầu Rồng';
+    controller.update(() => controller.snapshot = backend.fixture());
+    await tester.pumpAndSettle();
+    expect(find.text('Cầu Rồng'), findsOneWidget);
+    backend.mapLots.removeLast();
+    controller.update(() => controller.snapshot = backend.fixture());
+    await tester.pumpAndSettle();
+    expect(find.text('Đặt chỗ'), findsNothing);
   });
 
   for (final width in [320.0, 390.0, 480.0]) {
@@ -307,7 +299,9 @@ void main() {
         width: width,
         dark: width == 390,
       );
-      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+      expect(find.text('© OpenStreetMap'), findsOneWidget);
+      expect(tester.getSize(find.byType(FlutterMap)).height, 828);
+      expect(tester.getTopLeft(find.text('© OpenStreetMap')).dy, lessThan(30));
       expect(find.text(MapConfig.attribution), findsOneWidget);
       expect(find.byTooltip('Hiện tất cả bãi'), findsOneWidget);
       final map =
@@ -316,6 +310,9 @@ void main() {
       await tester.tap(find.byTooltip('Phóng to'));
       await tester.pumpAndSettle();
       expect(map.camera.zoom, zoom + 1);
+      await tester.tap(find.byKey(const ValueKey('map-lot-one')));
+      await tester.pumpAndSettle();
+      expect(find.text('Đặt chỗ').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

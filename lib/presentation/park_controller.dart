@@ -68,7 +68,14 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
   String? notificationToOpen;
   String get deviceNotificationStatus =>
       deviceNotifications?.status ?? 'Thông báo trong app đang hoạt động';
-  ParkingSnapshot snapshot = ParkingSnapshot.empty;
+  ParkingSnapshot _snapshot = ParkingSnapshot.empty;
+  List<ParkingLot>? _lots;
+  ParkingSnapshot get snapshot => _snapshot;
+  set snapshot(ParkingSnapshot value) {
+    _snapshot = value;
+    _lots = null;
+  }
+
   List<PendingOperation> operations = [];
   List<PendingOperation> rejections = [];
   List<Json> availabilityRows = [];
@@ -97,34 +104,47 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
       {};
   String get name => profile['name'] as String? ?? '';
   bool get canStaff => profile['role'] == 'owner';
+  bool get canOperateGate =>
+      canStaff ||
+      (userId != null &&
+          snapshot.rows('gate_staff').any((a) => a['user_id'] == userId));
   DateTime get startsAt =>
       DateTime(date.year, date.month, date.day, start.hour, start.minute);
   DateTime get endsAt =>
       DateTime(endDate.year, endDate.month, endDate.day, end.hour, end.minute);
   int get durationMinutes => endsAt.difference(startsAt).inMinutes;
-  List<ParkingLot> get lots =>
-      snapshot.rows('lots').map((l) {
-        final counts = snapshot
-            .rows('capacities')
-            .where((c) => c['lot_id'] == l['id']);
-        final remaining = counts.fold<int>(
-          0,
-          (sum, c) => sum + (c['remaining'] as int? ?? 0),
-        );
-        return ParkingLot(
-          l['id'] as String,
-          l['name'] as String,
-          l['area'] as String,
-          remaining,
-          l['car_rate'] as int,
-          motorcycleRate: l['motorcycle_rate'] as int,
-          latitude: (l['latitude'] as num?)?.toDouble(),
-          longitude: (l['longitude'] as num?)?.toDouble(),
-        );
-      }).toList();
-  ParkingLot get lot =>
-      lots.where((l) => l.id == selectedLotId).firstOrNull ??
-      (lots.firstOrNull ?? const ParkingLot('', 'Chưa có bãi đỗ', '', 0, 0));
+  List<ParkingLot> get lots => List.of(_projectedLots);
+  List<ParkingLot> get _projectedLots => _lots ??= _buildLots();
+
+  List<ParkingLot> _buildLots() {
+    final remainingByLot = <Object?, int>{};
+    for (final row in snapshot.rows('capacities')) {
+      final id = row['lot_id'];
+      remainingByLot[id] =
+          (remainingByLot[id] ?? 0) + (row['remaining'] as int? ?? 0);
+    }
+    return snapshot.rows('lots').map((l) {
+      final remaining = remainingByLot[l['id']] ?? 0;
+      return ParkingLot(
+        l['id'] as String,
+        l['name'] as String,
+        l['area'] as String,
+        remaining,
+        l['car_rate'] as int,
+        motorcycleRate: l['motorcycle_rate'] as int,
+        latitude: (l['latitude'] as num?)?.toDouble(),
+        longitude: (l['longitude'] as num?)?.toDouble(),
+      );
+    }).toList();
+  }
+
+  ParkingLot get lot {
+    final current = _projectedLots;
+    return current.where((l) => l.id == selectedLotId).firstOrNull ??
+        (current.firstOrNull ??
+            const ParkingLot('', 'Chưa có bãi đỗ', '', 0, 0));
+  }
+
   set lot(ParkingLot value) {
     selectedLotId = value.id;
     availabilityRows = [];
@@ -132,16 +152,22 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(loadAvailability());
   }
 
-  List<Json> get capacities =>
-      snapshot.rows('capacities').where((c) => c['lot_id'] == lot.id).toList();
-  List<ParkingLot> get staffLots =>
-      lots
-          .where(
-            (l) => snapshot
-                .rows('lots')
-                .any((r) => r['id'] == l.id && r['owner_id'] == userId),
-          )
-          .toList();
+  List<Json> get capacities {
+    final id = lot.id;
+    return snapshot.rows('capacities').where((c) => c['lot_id'] == id).toList();
+  }
+
+  List<ParkingLot> get staffLots {
+    final actor = userId;
+    final owned = {
+      for (final row in snapshot.rows('lots'))
+        if (row['owner_id'] == actor) row['id'],
+      for (final row in snapshot.rows('gate_staff'))
+        if (actor != null && row['user_id'] == actor) row['lot_id'],
+    };
+    return _projectedLots.where((l) => owned.contains(l.id)).toList();
+  }
+
   bool get availabilityReady =>
       _availabilityLot == lot.id &&
       _availabilityStart == startsAt &&
@@ -617,9 +643,9 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
         await backend.signIn(mail, password);
       }
       await refresh();
-      if (staff && !canStaff) {
+      if (staff && !canOperateGate) {
         error =
-            'Máy quét cần tài khoản quản trị viên. Tài khoản khách không có quyền vận hành.';
+            'Tài khoản chưa được phân công tại bãi đỗ. Vui lòng liên hệ chủ bãi.';
         return false;
       }
       return true;

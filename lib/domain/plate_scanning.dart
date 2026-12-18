@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'parking_rules.dart';
 
 enum ScanDirection {
@@ -11,9 +12,19 @@ enum ScanDirection {
 
 /// Coordinates are fractions of the upright camera image.
 class PlateLine {
-  const PlateLine(this.text, this.left, this.top, this.right, this.bottom);
+  const PlateLine(
+    this.text,
+    this.left,
+    this.top,
+    this.right,
+    this.bottom, {
+    this.uprightHeight,
+  });
   final String text;
   final double left, top, right, bottom;
+  // Tilt enlarges the box on screen without bringing the vehicle closer.
+  final double? uprightHeight;
+  double get characterHeight => uprightHeight ?? bottom - top;
   double get centerX => (left + right) / 2;
   double get centerY => (top + bottom) / 2;
 }
@@ -25,6 +36,33 @@ class PlateTarget {
   final double characterHeight;
 }
 
+/// Small, upright grayscale preview. Only kept in memory for the current scan.
+class PlateCapture {
+  PlateCapture(this.width, this.height, this.gray);
+  final int width, height;
+  final Uint8List gray;
+
+  // Compare edge strength on the plate itself, not the surrounding vehicle.
+  late final double sharpness = _sharpness();
+  double _sharpness() {
+    if (width < 3 || height < 3) return 0;
+    var sum = 0.0;
+    for (var y = 1; y < height - 1; y++) {
+      for (var x = 1; x < width - 1; x++) {
+        final i = y * width + x;
+        final edge =
+            4 * gray[i] -
+            gray[i - 1] -
+            gray[i + 1] -
+            gray[i - width] -
+            gray[i + width];
+        sum += edge * edge;
+      }
+    }
+    return sum / ((width - 2) * (height - 2));
+  }
+}
+
 List<PlateTarget> scanTargets(List<PlateLine> lines) {
   final visible =
       lines
@@ -34,7 +72,7 @@ List<PlateTarget> scanTargets(List<PlateLine> lines) {
                 l.right <= .9 &&
                 l.top >= .25 &&
                 l.bottom <= .75 &&
-                l.bottom - l.top >= .018,
+                l.characterHeight >= .018,
           )
           .toList()
         ..sort((a, b) => a.top.compareTo(b.top));
@@ -51,7 +89,7 @@ List<PlateTarget> scanTargets(List<PlateLine> lines) {
   }
 
   for (final line in visible) {
-    add(line.text, line, line.bottom - line.top);
+    add(line.text, line, line.characterHeight);
     // Join only adjacent aligned rows, never the text of the whole scene.
     for (final next in visible) {
       final height = line.bottom - line.top;
@@ -78,7 +116,7 @@ List<PlateTarget> scanTargets(List<PlateLine> lines) {
           math.max(line.right, next.right),
           next.bottom,
         ),
-        math.min(height, next.bottom - next.top),
+        math.min(line.characterHeight, next.characterHeight),
       );
     }
   }
@@ -96,11 +134,26 @@ List<String> scanCandidates(List<PlateLine> lines) =>
     scanTargets(lines).map((target) => target.plate).toList();
 
 class PlateConsensus {
-  final _samples = <String?>[];
+  final _samples = <({String? plate, PlateCapture? capture})>[];
   DateTime? _lastSample;
   final _blocked = <String, ({DateTime at, DateTime seen})>{};
 
   bool isBlocked(String plate) => _blocked.containsKey(plate);
+
+  int matches(String plate) => _samples.where((s) => s.plate == plate).length;
+
+  PlateCapture? bestCapture(String plate) {
+    PlateCapture? best;
+    for (final sample in _samples) {
+      final capture = sample.capture;
+      if (sample.plate == plate &&
+          capture != null &&
+          (best == null || capture.sharpness >= best.sharpness)) {
+        best = capture;
+      }
+    }
+    return best;
+  }
 
   void reset() {
     _samples.clear();
@@ -113,7 +166,11 @@ class PlateConsensus {
   }
 
   /// Call only for usable frames. Blurry frames must not re-arm a passage.
-  String? observe(List<String> candidates, DateTime now) {
+  String? observe(
+    List<String> candidates,
+    DateTime now, {
+    PlateCapture? Function()? capture,
+  }) {
     // Browser OCR can take several seconds per frame on a cold/slow device.
     if (_lastSample != null && now.difference(_lastSample!).inSeconds >= 8) {
       reset();
@@ -129,9 +186,10 @@ class PlateConsensus {
           now.difference(blocked.at) >= const Duration(seconds: 30),
     );
     final plate = candidates.length == 1 ? candidates.single : null;
-    _samples.add(plate);
+    final eligible = plate != null && !_blocked.containsKey(plate);
+    _samples.add((plate: plate, capture: eligible ? capture?.call() : null));
     if (_samples.length > 5) _samples.removeAt(0);
-    if (plate == null || _blocked.containsKey(plate)) return null;
-    return _samples.where((p) => p == plate).length >= 3 ? plate : null;
+    if (!eligible) return null;
+    return matches(plate) >= 3 ? plate : null;
   }
 }

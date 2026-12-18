@@ -6,7 +6,7 @@ abstract final class MapConfig {
   );
   static const attribution = String.fromEnvironment(
     'MAP_ATTRIBUTION',
-    defaultValue: 'Style HOT · tuiles OSM France',
+    defaultValue: 'HOT · OSM France',
   );
   static const attributionUrl = String.fromEnvironment(
     'MAP_ATTRIBUTION_URL',

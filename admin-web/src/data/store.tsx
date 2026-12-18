@@ -60,11 +60,22 @@ function normalize(raw: Record<string, Row[]>, userId: string): AdminData {
     rawVehicles.map((v) => [String(v.id), v]),
   );
 
+  const capacities = new Map<string, Row[]>();
+  for (const row of raw.capacities ?? []) {
+    const id = String(row.lot_id);
+    const rows = capacities.get(id) ?? [];
+    rows.push(row);
+    capacities.set(id, rows);
+  }
+  const parked = new Map<string, number>();
+  for (const booking of bookings) {
+    if (booking.status !== "parked") continue;
+    const id = String(booking.lot_id);
+    parked.set(id, (parked.get(id) ?? 0) + 1);
+  }
   const lots = own.map((l) => {
     const lid = String(l.id);
-    const counts = (raw.capacities ?? []).filter(
-      (c) => String(c.lot_id) === lid,
-    );
+    const counts = capacities.get(lid) ?? [];
     const carRemaining = Number(
       counts.find((c) => c.kind === "car")?.remaining ?? 0,
     );
@@ -73,9 +84,7 @@ function normalize(raw: Record<string, Row[]>, userId: string): AdminData {
     );
     const capacity =
       Number(l.car_capacity ?? 0) + Number(l.motorcycle_capacity ?? 0);
-    const occupied = bookings.filter(
-      (b) => String(b.lot_id) === lid && b.status === "parked",
-    ).length;
+    const occupied = parked.get(lid) ?? 0;
     return {
       id: lid,
       name: String(l.name ?? ""),

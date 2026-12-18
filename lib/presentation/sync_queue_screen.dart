@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'park_controller.dart';
 import '../shared/widgets/park_widgets.dart';
+import '../shared/widgets/parking_banner.dart';
 
 class SyncQueueScreen extends StatelessWidget {
   const SyncQueueScreen({super.key, required this.repository});
@@ -9,42 +10,29 @@ class SyncQueueScreen extends StatelessWidget {
   Widget build(BuildContext context) => ParkPage(
     child: Column(
       children: [
-        const PageHeading(
-          'Đồng bộ tự động',
-          subtitle:
-              'Ứng dụng tự gửi khi có mạng. Bạn không cần đồng bộ thủ công.',
-        ),
+        const PageHeading('Đồng bộ tự động'),
         Padding(
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ParkCard(
-                child: Row(
-                  children: [
-                    Icon(
-                      repository.operations.isEmpty
-                          ? Icons.cloud_done_outlined
-                          : Icons.schedule,
-                      color: ParkColors.blue,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        repository.operations.isEmpty
-                            ? 'Không có thao tác chờ.'
-                            : 'Thay đổi đã được lưu trên thiết bị và sẽ tự gửi khi kết nối được máy chủ.',
-                      ),
-                    ),
-                  ],
-                ),
+              ParkingBanner(
+                icon:
+                    repository.operations.isEmpty
+                        ? Icons.cloud_done_outlined
+                        : Icons.cloud_sync_outlined,
+                label: 'Trạng thái đồng bộ',
+                title:
+                    repository.operations.isEmpty
+                        ? 'Không có thao tác chờ.'
+                        : '${repository.operations.length} thao tác chờ',
               ),
-              if (repository.operations.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    'Bạn có thể tiếp tục sử dụng ứng dụng bình thường.',
-                  ),
-                ),
+              const SizedBox(height: 16),
+              const Txt(
+                'Ứng dụng tự gửi khi có mạng. Bạn không cần đồng bộ thủ công.',
+                color: ParkColors.muted,
+                height: 1.45,
+              ),
               for (final op in repository.operations)
                 Padding(
                   padding: const EdgeInsets.only(top: 14),
@@ -56,10 +44,16 @@ class SyncQueueScreen extends StatelessWidget {
                           operationLabel(op.kind),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        Text(
+                        const SizedBox(height: 6),
+                        Txt(
                           op.state == 'conflict'
                               ? 'Cần kiểm tra xung đột'
                               : 'Sẽ tự động gửi lại khi có kết nối',
+                          color:
+                              op.state == 'conflict'
+                                  ? Theme.of(context).colorScheme.error
+                                  : ParkColors.blue,
+                          weight: FontWeight.w600,
                         ),
                         if (op.error != null) Text(op.error!),
                         if (op.state == 'conflict')
@@ -98,13 +92,15 @@ class SyncQueueScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              const Padding(
-                padding: EdgeInsets.only(top: 20),
-                child: Text(
-                  'Nếu đóng ứng dụng, thao tác vẫn được giữ trên thiết bị và tự tiếp tục khi mở lại.',
-                  style: TextStyle(fontSize: 12, color: ParkColors.muted),
+              if (repository.operations.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 20),
+                  child: Txt(
+                    'Nếu đóng ứng dụng, thao tác vẫn được giữ trên thiết bị và tự tiếp tục khi mở lại.',
+                    size: 13,
+                    color: ParkColors.muted,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

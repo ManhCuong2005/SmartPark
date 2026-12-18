@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAdmin } from "../data/store";
 import { formatDateTime } from "../data/models";
 import type { Row } from "../data/models";
@@ -15,6 +15,19 @@ const labels: Record<string, string> = {
 
 export function IncidentsPage() {
   const { data, command } = useAdmin();
+  const lotNames = useMemo(
+    () => new Map(data.lots.map((l) => [l.id, l.name])),
+    [data.lots],
+  );
+  const events = useMemo(() => {
+    const byReport = new Map<unknown, Row[]>();
+    for (const event of data.reportEvents) {
+      const list = byReport.get(event.report_id) ?? [];
+      list.push(event);
+      byReport.set(event.report_id, list);
+    }
+    return byReport;
+  }, [data.reportEvents]);
   const [busy, setBusy] = useState(false);
   const attempts = useRef(new Map<string, string>());
   async function act(r: Row, kind: string, extra: Row = {}) {
@@ -58,7 +71,7 @@ export function IncidentsPage() {
             {String(r.plate)} · {labels[String(r.status)]}
           </h2>
           <p>
-            {data.lots.find((l) => l.id === r.lot_id)?.name} ·{" "}
+            {lotNames.get(r.lot_id as string)} ·{" "}
             {formatDateTime(String(r.created_at))}
           </p>
           <p>{String(r.description)}</p>
@@ -102,14 +115,12 @@ export function IncidentsPage() {
           <details>
             <summary>Lịch sử xử lý</summary>
             <ol>
-              {data.reportEvents
-                .filter((e) => e.report_id === r.id)
-                .map((e) => (
-                  <li key={String(e.id)}>
-                    {formatDateTime(String(e.created_at))} ·{" "}
-                    {labels[String(e.status)]} {String(e.note ?? "")}
-                  </li>
-                ))}
+              {(events.get(r.id) ?? []).map((e) => (
+                <li key={String(e.id)}>
+                  {formatDateTime(String(e.created_at))} ·{" "}
+                  {labels[String(e.status)]} {String(e.note ?? "")}
+                </li>
+              ))}
             </ol>
           </details>
         </Panel>

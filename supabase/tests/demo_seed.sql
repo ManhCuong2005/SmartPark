@@ -13,6 +13,10 @@ declare
 begin
   perform public.test_assert((select role='owner' from public.profiles where id=owner_uid),'seed retains owner role');
   perform public.test_assert((select count(*)=8 from public.parking_lots where owner_id=owner_uid),'8 demo lots');
+  perform public.test_assert((select count(*)=8 from public.parking_lots where owner_id=owner_uid
+    and name in ('Cầu Rồng','Biển Mỹ Khê','Chợ Hàn','Trung tâm Hải Châu','Công viên 29/3',
+      'Khu đại học','Bờ sông Hàn','Khu dân cư Cẩm Lệ') and area not like '%địa điểm mô phỏng'),'location names');
+  perform set_config('smartpark.test.owner_id',owner_uid::text,true);
   perform public.test_assert((select count(*)=8 from public.parking_lots where owner_id=owner_uid and car_capacity=38 and motorcycle_capacity=38),'typed demo capacities');
   perform public.test_assert((select count(*)=24 from public.vehicles where user_id=customer_uid),'24 vehicles');
   perform public.test_assert((select count(*)=792 from public.bookings where customer_id=customer_uid),'792 bookings');
@@ -31,12 +35,27 @@ begin
   perform public.test_assert((select count(*)=8 from public.lot_staff s join public.parking_lots l on l.id=s.lot_id where l.owner_id=owner_uid and s.user_id=staff_uid),'assigned staff');
 end $$;
 
+-- Reproduce the old names, run the standalone update twice and keep custom names intact.
+savepoint legacy_names;
+create temp table original_lots as select * from public.parking_lots;
+update public.parking_lots set name='[DEMO] SmartPark '||name,area=area||' — địa điểm mô phỏng'
+where owner_id=current_setting('smartpark.test.owner_id')::uuid and name<>'Chợ Hàn';
+\ir ../rename-parking-lots.sql
+\ir ../rename-parking-lots.sql
+select public.test_assert(not exists(
+  select from public.parking_lots l join original_lots o using(id)
+  where (to_jsonb(l)-'version')<>(to_jsonb(o)-'version')
+     or l.version<>o.version+case when o.owner_id=current_setting('smartpark.test.owner_id')::uuid
+       and o.name<>'Chợ Hàn' then 1 else 0 end
+),'rename preserves lot data, only updates legacy names once');
+rollback to legacy_names;
+
 -- An unrelated signed-in user discovers lots, but cannot read private tickets.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',true);
 set local role authenticated;
-select public.test_assert((select count(*)=0 from public.bookings where lot_id in(select id from public.parking_lots where name like '[DEMO]%')),'stranger cannot see seeded tickets');
-select public.test_assert((select count(*)=0 from public.payments where booking_id in(select id from public.bookings where lot_id in(select id from public.parking_lots where name like '[DEMO]%'))),'stranger cannot see seeded payments');
-select public.test_assert((select count(*)>=8 from public.parking_lots where name like '[DEMO]%'),'customers can discover demo lots');
+select public.test_assert((select count(*)=0 from public.bookings where lot_id in(select id from public.parking_lots where owner_id=current_setting('smartpark.test.owner_id')::uuid)),'stranger cannot see seeded tickets');
+select public.test_assert((select count(*)=0 from public.payments where booking_id in(select id from public.bookings where lot_id in(select id from public.parking_lots where owner_id=current_setting('smartpark.test.owner_id')::uuid))),'stranger cannot see seeded payments');
+select public.test_assert((select count(*)=8 from public.parking_lots where owner_id=current_setting('smartpark.test.owner_id')::uuid),'customers can discover demo lots');
 reset role;
 
 select set_config('request.jwt.claim.sub',(select id::text from public.profiles where email=current_setting('smartpark.test.customer')),true);

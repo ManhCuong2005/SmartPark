@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'plate_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -129,7 +130,6 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
         storageKey: 'kiosk:pending:$actor:$lotId:${direction.name}',
       );
       scan.restore();
-      scan.addListener(_changed);
       setState(() {
         _lotId = lotId;
         _direction = direction;
@@ -144,12 +144,7 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
     }
   }
 
-  void _changed() {
-    if (mounted) setState(() {});
-  }
-
   void _closeSession() {
-    _scan?.removeListener(_changed);
     _scan?.dispose();
     _scan = null;
     final feedback = _feedback;
@@ -176,36 +171,49 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
   @override
   Widget build(BuildContext context) {
     final scan = _scan;
-    final lot =
-        widget.repository.staffLots.where((l) => l.id == _lotId).firstOrNull;
+    final lots = widget.repository.staffLots;
+    final lot = lots.where((l) => l.id == _lotId).firstOrNull;
     return PopScope(
       canPop: scan == null,
       child: Scaffold(
-        backgroundColor: scan == null ? null : Colors.black,
+        backgroundColor: scan == null ? null : const Color(0xFF091729),
         appBar: AppBar(
+          backgroundColor: scan == null ? null : const Color(0xFF091729),
+          foregroundColor: scan == null ? null : Colors.white,
           automaticallyImplyLeading: false,
           title: Text(
             scan == null
                 ? (lot?.name ?? 'Chọn bãi quét')
                 : '${_direction!.label} · ${lot!.name}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
           actions: [
             if (scan != null)
-              TextButton(
-                onPressed:
-                    scan.busy || scan.hasPending
-                        ? null
-                        : () async {
-                          _closeSession();
-                          await saveKioskConfiguration(
-                            _preferences!,
-                            widget.repository.userId!,
-                            null,
-                            null,
-                          );
-                          if (mounted) setState(() => _lotId = null);
-                        },
-                child: const Text('Đổi bãi / cam'),
+              ListenableBuilder(
+                listenable: scan,
+                builder:
+                    (context, _) => TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.lightBlueAccent,
+                        disabledForegroundColor: Colors.white54,
+                      ),
+                      onPressed:
+                          scan.busy || scan.hasPending
+                              ? null
+                              : () async {
+                                _closeSession();
+                                await saveKioskConfiguration(
+                                  _preferences!,
+                                  widget.repository.userId!,
+                                  null,
+                                  null,
+                                );
+                                if (mounted) setState(() => _lotId = null);
+                              },
+                      child: const Text('Đổi bãi / cam'),
+                    ),
               ),
             if (scan == null)
               IconButton(
@@ -244,15 +252,35 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
                                       ),
                                       child: Text(_error!),
                                     ),
-                                  if (widget.repository.staffLots.isEmpty)
+                                  if (lots.isEmpty)
                                     const Text(
-                                      'Tài khoản quản trị chưa có bãi trong CSDL.',
+                                      'Tài khoản này chưa quản lý bãi đỗ nào.',
                                     ),
                                   if (lot != null) ...[
                                     for (final direction
                                         in ScanDirection.values)
                                       Card(
+                                        elevation: 0,
+                                        margin: const EdgeInsets.only(
+                                          bottom: 12,
+                                        ),
+                                        color:
+                                            Theme.of(
+                                              context,
+                                            ).colorScheme.surface,
                                         child: ListTile(
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 18,
+                                                vertical: 12,
+                                              ),
+                                          iconColor:
+                                              Theme.of(
+                                                context,
+                                              ).colorScheme.primary,
+                                          trailing: const Icon(
+                                            Icons.chevron_right_rounded,
+                                          ),
                                           leading: Icon(
                                             direction == ScanDirection.entry
                                                 ? Icons.login
@@ -261,8 +289,8 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
                                           title: Text(direction.label),
                                           subtitle: Text(
                                             direction == ScanDirection.entry
-                                                ? 'Chỉ xác nhận xe vào. Không thanh toán, không cho xe ra.'
-                                                : 'Chỉ xác nhận xe ra và thanh toán. Không cho xe vào.',
+                                                ? 'Kiểm tra vé và ghi nhận xe vào.'
+                                                : 'Xác nhận xe ra và thanh toán.',
                                           ),
                                           onTap:
                                               () => _start(lot.id, direction),
@@ -275,8 +303,7 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
                                     ),
                                   ],
                                   if (lot == null)
-                                    for (final item
-                                        in widget.repository.staffLots)
+                                    for (final item in lots)
                                       Card(
                                         child: ListTile(
                                           title: Text(item.name),
@@ -316,55 +343,107 @@ class _StaffScannerScreenState extends State<StaffScannerScreen>
                             },
                           ),
                     ),
-                    SafeArea(
-                      top: false,
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                        color:
-                            scan.fatal
-                                ? Colors.red.shade900
-                                : const Color(0xFF102329),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (scan.plate.isNotEmpty)
-                              Text(
-                                scan.plate,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                    ListenableBuilder(
+                      listenable: scan,
+                      builder:
+                          (context, _) => SafeArea(
+                            top: false,
+                            child: Container(
+                              width: double.infinity,
+                              // Keep the preview still when a plate first appears.
+                              constraints: const BoxConstraints(minHeight: 120),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                10,
+                                16,
+                                14,
                               ),
-                            Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                scan.status,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                ),
+                              color:
+                                  scan.fatal
+                                      ? Colors.red.shade900
+                                      : const Color(0xFF132944),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (scan.plate.isNotEmpty)
+                                    SizedBox(
+                                      height: 64,
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          if (scan.capture
+                                              case final shot?) ...[
+                                            PlatePreview(
+                                              key: ObjectKey(shot),
+                                              shot: shot,
+                                            ),
+                                            const SizedBox(width: 14),
+                                          ],
+                                          Flexible(
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Flexible(
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      scan.plate,
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 30,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (scan.vehicle
+                                                    case final vehicle?)
+                                                  Text(
+                                                    vehicle,
+                                                    style: const TextStyle(
+                                                      color: Colors.tealAccent,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  const SizedBox(height: 6),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      scan.status,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 17,
+                                      ),
+                                    ),
+                                  ),
+                                  if (scan.retryAfter != null &&
+                                      DateTime.now().isBefore(scan.retryAfter!))
+                                    const Text(
+                                      'Tự quét lại sau 5 giây',
+                                      style: TextStyle(color: Colors.white70),
+                                    ),
+                                  if (scan.fatal)
+                                    TextButton(
+                                      onPressed: () {
+                                        _closeSession();
+                                        unawaited(_start(_lotId!, _direction!));
+                                      },
+                                      child: const Text('Khởi động lại quét'),
+                                    ),
+                                ],
                               ),
                             ),
-                            if (scan.retryAfter != null &&
-                                DateTime.now().isBefore(scan.retryAfter!))
-                              const Text(
-                                'Tự quét lại sau 5 giây',
-                                style: TextStyle(color: Colors.white70),
-                              ),
-                            if (scan.fatal)
-                              TextButton(
-                                onPressed: () {
-                                  _closeSession();
-                                  unawaited(_start(_lotId!, _direction!));
-                                },
-                                child: const Text('Khởi động lại quét'),
-                              ),
-                          ],
-                        ),
-                      ),
+                          ),
                     ),
                   ],
                 ),

@@ -1,313 +1,467 @@
 export 'map_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
+import '../tickets/booking_history_data.dart';
+import '../../../shared/widgets/parking_banner.dart';
 
-class ParkingArt extends StatelessWidget {
-  const ParkingArt({
-    super.key,
-    required this.lot,
-    this.screen = '13:139',
-    this.car = 'IconCar1',
-    this.size = 109,
-  });
-  final ParkingLot lot;
-  final String screen, car;
-  final double size;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: size,
-    height: size,
-    child: FittedBox(
-      child: SizedBox(
-        width: 109,
-        height: 109,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(15),
-          child: Stack(
-            children: [
-              Container(color: lot.tint),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 47,
-                child: Container(height: 17, color: const Color(0xFFBACDE9)),
-              ),
-              for (var i = 0; i < 3; i++)
-                Positioned(
-                  left: 8 + i * 29.67,
-                  top: 12,
-                  child: Container(
-                    width: 25,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: Container(
-                        margin: const EdgeInsets.only(top: 5),
-                        width: 21,
-                        height: 3,
-                        color: const Color(0xFFA4B8D5),
-                      ),
-                    ),
-                  ),
-                ),
-              Positioned(
-                left: 32.7,
-                top: 41.42,
-                child: FigmaAsset(screen, car, size: 36.4),
-              ),
-            ],
+Widget _filters(int selected, ValueChanged<int> onSelect) => Row(
+  children: [
+    for (var i = 0; i < 3; i++) ...[
+      if (i != 0) const SizedBox(width: 8),
+      Expanded(
+        child: Semantics(
+          selected: selected == i,
+          child: Pill(
+            ['Tất cả', 'Giá tốt', 'Còn chỗ'][i],
+            selected: selected == i,
+            onTap: () => onSelect(i),
           ),
         ),
       ),
-    ),
-  );
-}
-
-class ParkingCard extends StatelessWidget {
-  const ParkingCard({
-    super.key,
-    required this.lot,
-    required this.onTap,
-    this.compact = false,
-  });
-  final ParkingLot lot;
-  final VoidCallback onTap;
-  final bool compact;
-  @override
-  Widget build(BuildContext context) => ParkCard(
-    padding: const EdgeInsets.all(12),
-    onTap: onTap,
-    child: Row(
-      children: [
-        ParkingArt(lot: lot, size: compact ? 102 : 109),
-        const SizedBox(width: 13),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Txt(lot.name, size: 16, weight: FontWeight.w700),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  if (!compact) ...[
-                    const FigmaAsset('13:139', 'IconMapPin', size: 14),
-                    const SizedBox(width: 4),
-                  ],
-                  Expanded(
-                    child: Txt(
-                      '${lot.area} · ${lot.distance}',
-                      size: 12,
-                      color: ParkColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  const FigmaAsset('13:139', 'AvailabilityDot', size: 8),
-                  const SizedBox(width: 6),
-                  Txt(
-                    '${lot.spaces} chỗ trống',
-                    size: 12,
-                    color: ParkColors.green,
-                    weight: FontWeight.w600,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 7),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Txt(
-                  '${money(lot.hourlyRate)}/h',
-                  size: 13,
-                  color: ParkColors.blue,
-                  weight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-}
+    ],
+  ],
+);
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.repository});
+  const HomeScreen({super.key, required this.repository, this.onOpenChat});
   final ParkController repository;
+  final VoidCallback? onOpenChat;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
   int filter = 0;
+
   @override
   Widget build(BuildContext context) {
-    final lots = [...widget.repository.lots];
+    final repo = widget.repository;
+    final lots = repo.lots;
     if (filter == 1) lots.sort((a, b) => a.hourlyRate.compareTo(b.hourlyRate));
     if (filter == 2) lots.removeWhere((l) => l.spaces == 0);
+    final ticket =
+        BookingHistoryData.fromSnapshot(
+          repo.snapshot,
+          repo.userId,
+          activeOnly: true,
+        ).active.firstOrNull;
+    final colors = Theme.of(context).colorScheme;
+    final unread = repo.notifications.any((n) => n['read'] != true);
+    final name = repo.name.trim();
+    void open(String route) => Navigator.pushNamed(context, route);
     return ParkPage(
       bottom: const ParkBottomNav(active: 0),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  color: ParkColors.blue,
+                  borderRadius: BorderRadius.all(Radius.circular(11)),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(
+                    Icons.local_parking_rounded,
+                    color: Colors.white,
+                    size: 23,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
+              const Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Txt('SmartPark', size: 22, weight: FontWeight.w800),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Thông báo',
+                onPressed: () => open('/notifications'),
+                icon: Badge(
+                  isLabelVisible: unread,
+                  child: const Icon(Icons.notifications_none_rounded, size: 26),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Tài khoản',
+                onPressed: () => open('/profile'),
+                icon: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: colors.primaryContainer,
+                  child:
+                      name.isEmpty
+                          ? const Icon(Icons.person_outline)
+                          : Text(
+                            name.characters.first.toUpperCase(),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: colors.onPrimaryContainer,
+                            ),
+                          ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _MapBanner(onOpen: () => open('/parking/map')),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _shortcut(
+                'Tìm kiếm',
+                Icons.search_rounded,
+                colors.primary,
+                () => open('/parking/list'),
+              ),
+              _shortcut(
+                'Xe của tôi',
+                Icons.directions_car_outlined,
+                colors.tertiary,
+                () => open('/vehicles'),
+              ),
+              _shortcut(
+                'Ví của tôi',
+                Icons.account_balance_wallet_outlined,
+                colors.brightness == Brightness.dark
+                    ? const Color(0xFF60DFC0)
+                    : const Color(0xFF007963),
+                () => open('/wallet'),
+              ),
+              if (widget.onOpenChat != null)
+                _shortcut(
+                  'Trợ lý',
+                  Icons.forum_outlined,
+                  colors.brightness == Brightness.dark
+                      ? const Color(0xFFFFB77A)
+                      : const Color(0xFFB45309),
+                  widget.onOpenChat!,
+                ),
+            ],
+          ),
+          if (ticket != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: ParkCard(
+                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                onTap: () {
+                  repo.update(() => repo.selectedBookingId = ticket.id);
+                  open('/tickets/detail');
+                },
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.confirmation_number_outlined,
+                      color: colors.primary,
+                      size: 26,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Txt(
+                            '${ticket.status == 'parked' ? 'Đang gửi xe' : 'Đã đặt'} · ${ticket.lotName}',
+                            weight: FontWeight.w700,
+                          ),
+                          const SizedBox(height: 4),
+                          Txt(
+                            ticket.timeLabel,
+                            size: 12,
+                            color: ParkColors.muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Expanded(
+                child: Txt('Bãi đỗ đề xuất', size: 19, weight: FontWeight.w700),
+              ),
+              TextButton(
+                onPressed: () => open('/parking/list'),
+                child: const Text('Xem tất cả'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          _filters(filter, (value) => setState(() => filter = value)),
+          const SizedBox(height: 14),
+          if (lots.isEmpty)
+            const Txt('Chưa có bãi đỗ phù hợp.', color: ParkColors.muted),
+          for (final lot in lots.take(2))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: ParkingCard(
+                lot: lot,
+                onTap: () {
+                  repo.update(() => repo.lot = lot);
+                  open('/parking/detail');
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _shortcut(
+    String label,
+    IconData icon,
+    Color color,
+    VoidCallback onTap,
+  ) => Expanded(
+    child: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: .11),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Icon(icon, color: color),
+              ),
+            ),
+            const SizedBox(height: 7),
+            Txt(
+              label,
+              weight: FontWeight.w600,
+              size: 12,
+              align: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ParkingArt extends StatelessWidget {
+  const _ParkingArt();
+  @override
+  Widget build(BuildContext context) {
+    final scroll = Scrollable.of(context).position;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final art = RepaintBoundary(
+      child: SvgPicture.asset(
+        'assets/figma/home_parking.svg',
+        fit: BoxFit.fill,
+        excludeFromSemantics: true,
+      ),
+    );
+
+    if (reduceMotion) return art;
+    return AnimatedBuilder(
+      animation: scroll,
+      child: art,
+      builder:
+          (_, child) => Transform.scale(
+            scale: 1 + .04 * (scroll.pixels / 180).clamp(0.0, 1.0),
+            child: child,
+          ),
+    );
+  }
+}
+
+class _MapBanner extends StatelessWidget {
+  const _MapBanner({required this.onOpen});
+  final VoidCallback onOpen;
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: AspectRatio(
+        aspectRatio: 2,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const _ParkingArt(),
+            Positioned.fill(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onOpen,
+                  child: FractionallySizedBox(
+                    widthFactor: .55,
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 18),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Txt(
+                              'Bạn muốn đỗ xe\nở đâu hôm nay?',
+                              size: 27,
+                              height: 1.22,
+                              weight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          const FractionallySizedBox(
+                            widthFactor: .83,
+                            alignment: Alignment.centerLeft,
+                            child: FittedBox(
+                              alignment: Alignment.centerLeft,
+                              fit: BoxFit.scaleDown,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.all(
+                                    Radius.circular(12),
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 15,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.map_outlined,
+                                        color: ParkColors.blue,
+                                        size: 19,
+                                      ),
+                                      SizedBox(width: 8),
+                                      Text(
+                                        'Mở bản đồ',
+                                        style: TextStyle(
+                                          color: ParkColors.blue,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ParkingCard extends StatelessWidget {
+  const ParkingCard({super.key, required this.lot, required this.onTap});
+  final ParkingLot lot;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ParkCard(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+      onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            height: 245,
             width: double.infinity,
-            child: Stack(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
               children: [
-                Container(
-                  height: 231,
-                  width: double.infinity,
-                  color: ParkColors.navy,
-                  child: Stack(
-                    children: [
-                      const Positioned(
-                        right: -65,
-                        top: -70,
-                        child: FigmaAsset('13:139', 'GlowGradient', size: 193),
-                      ),
-                      const Positioned(
-                        right: -67,
-                        top: 140,
-                        child: FigmaAsset('13:139', 'SoftAccent', size: 145),
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(24, 38, 24, 0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Txt('Xin chào 👋', color: Color(0xFFBDCEE3)),
-                            SizedBox(height: 16),
-                            Txt(
-                              'Bạn muốn đỗ xe\nở đâu hôm nay?',
-                              size: 26,
-                              height: 1.23,
-                              weight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Positioned(
-                        right: 25,
-                        top: 36,
-                        child: InkWell(
-                          onTap: () => Navigator.pushNamed(context, '/profile'),
-                          child: Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            child: const Center(
-                              child: FigmaAsset('13:139', 'IconUser', size: 22),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  left: 22,
-                  right: 22,
-                  top: 182,
-                  child: ParkCard(
-                    padding: const EdgeInsets.all(18),
-                    onTap: () => Navigator.pushNamed(context, '/parking/map'),
-                    child: const Row(
-                      children: [
-                        FigmaAsset('13:139', 'IconSearch', size: 21),
-                        SizedBox(width: 12),
-                        Expanded(
-                          child: Txt(
-                            'Tìm địa điểm hoặc bãi đỗ...',
-                            color: ParkColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                Txt(lot.name, size: 17, weight: FontWeight.w700),
+                Txt(
+                  '${lot.spaces} chỗ trống',
+                  color: lot.spaces > 0 ? ParkColors.green : colors.error,
+                  weight: FontWeight.w600,
+                  size: 12,
                 ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 25, 24, 26),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Txt('Khám phá nhanh', size: 18, weight: FontWeight.w700),
-                const SizedBox(height: 15),
-                Row(
-                  children: List.generate(
-                    3,
-                    (i) => Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(right: i == 2 ? 0 : 10),
-                        child: Pill(
-                          ['Tất cả', 'Giá tốt', 'Còn chỗ'][i],
-                          selected: filter == i,
-                          onTap: () => setState(() => filter = i),
-                          icon: FigmaAsset(
-                            '13:139',
-                            ['IconNavigation', 'IconStar', 'IconCar'][i],
-                            size: 17,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 27),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          const SizedBox(height: 5),
+          Txt(lot.area, size: 13, color: ParkColors.muted),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 16,
+                  runSpacing: 6,
                   children: [
-                    const Txt(
-                      'Bãi đỗ đề xuất',
-                      size: 19,
-                      weight: FontWeight.w700,
+                    _rate(
+                      context,
+                      Icons.directions_car_outlined,
+                      'Ô tô',
+                      lot.hourlyRate,
                     ),
-                    InkWell(
-                      onTap:
-                          () => Navigator.pushNamed(context, '/parking/list'),
-                      child: const Txt(
-                        'Xem tất cả',
-                        size: 12,
-                        color: ParkColors.blue,
-                        weight: FontWeight.w600,
-                      ),
+                    _rate(
+                      context,
+                      Icons.two_wheeler_rounded,
+                      'Xe máy',
+                      lot.motorcycleRate,
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                for (final lot in lots.take(2)) ...[
-                  ParkingCard(
-                    lot: lot,
-                    onTap: () {
-                      widget.repository.update(
-                        () => widget.repository.lot = lot,
-                      );
-                      Navigator.pushNamed(context, '/parking/detail');
-                    },
-                  ),
-                  const SizedBox(height: 13),
-                ],
-              ],
-            ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colors.onSurfaceVariant,
+                size: 20,
+              ),
+            ],
           ),
         ],
       ),
     );
   }
+
+  Widget _rate(BuildContext context, IconData icon, String label, int amount) =>
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 18,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            semanticLabel: label,
+          ),
+          const SizedBox(width: 5),
+          Txt('${money(amount)}/h', size: 13, weight: FontWeight.w600),
+        ],
+      );
 }
 
 class ParkingListScreen extends StatefulWidget {
@@ -322,262 +476,259 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
   int filter = 0;
   @override
   Widget build(BuildContext context) {
-    var lots =
-        widget.repository.lots
-            .where(
-              (l) => ('${l.name} ${l.area}').toLowerCase().contains(
-                query.toLowerCase(),
-              ),
-            )
-            .toList();
+    final search = query.toLowerCase();
+    final lots = widget.repository.lots;
+    if (search.isNotEmpty) {
+      lots.removeWhere(
+        (l) => !'${l.name} ${l.area}'.toLowerCase().contains(search),
+      );
+    }
     if (filter == 1) lots.sort((a, b) => a.hourlyRate.compareTo(b.hourlyRate));
-    if (filter == 2) lots = lots.where((l) => l.spaces > 0).toList();
+    if (filter == 2) lots.removeWhere((l) => l.spaces <= 0);
     return ParkPage(
       bottom: const ParkBottomNav(active: 1),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const PageHeading(
-            'Tìm bãi đỗ',
-            back: false,
-            subtitle: 'Tìm chỗ phù hợp với vị trí và ngân sách',
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      itemCount: lots.length,
+      itemBuilder: (context, index) {
+        final lot = lots[index];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: ParkingCard(
+            lot: lot,
+            onTap: () {
+              widget.repository.update(() => widget.repository.lot = lot);
+              Navigator.pushNamed(context, '/parking/detail');
+            },
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 16),
+            Row(
               children: [
-                TextField(
-                  onChanged: (v) => setState(() => query = v),
-                  decoration: const InputDecoration(
-                    hintText: 'Tìm theo tên hoặc khu vực',
-                    prefixIcon: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: FigmaAsset('13:333', 'IconSearch', size: 22),
-                    ),
-                    suffixIcon: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: FigmaAsset('13:333', 'IconSliders', size: 20),
-                    ),
-                    fillColor: Colors.white,
-                  ),
+                const Expanded(
+                  child: Txt('Tìm bãi đỗ', size: 24, weight: FontWeight.w700),
                 ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    for (var i = 0; i < 3; i++)
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(right: i == 2 ? 0 : 10),
-                          child: Pill(
-                            ['Tất cả', 'Giá tốt', 'Còn chỗ'][i],
-                            selected: filter == i,
-                            onTap: () => setState(() => filter = i),
-                          ),
-                        ),
+                TextButton.icon(
+                  onPressed:
+                      () => Navigator.pushReplacementNamed(
+                        context,
+                        '/parking/map',
                       ),
-                  ],
+                  icon: const Icon(Icons.map_outlined),
+                  label: const Text('Bản đồ'),
                 ),
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Txt(
-                      '${lots.length} bãi đỗ phù hợp',
-                      size: 13,
-                      color: ParkColors.muted,
-                    ),
-                    TextButton(
-                      onPressed:
-                          () => Navigator.pushReplacementNamed(
-                            context,
-                            '/parking/map',
-                          ),
-                      child: const Text('Bản đồ'),
-                    ),
-                  ],
-                ),
-                for (final lot in lots) ...[
-                  ParkingCard(
-                    lot: lot,
-                    compact: true,
-                    onTap: () {
-                      widget.repository.update(
-                        () => widget.repository.lot = lot,
-                      );
-                      Navigator.pushNamed(context, '/parking/detail');
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                ],
-                if (lots.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Txt(
-                      'Không tìm thấy bãi đỗ. Hãy thử địa điểm khác.',
-                      color: ParkColors.muted,
-                    ),
-                  ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            TextField(
+              onChanged: (v) => setState(() => query = v),
+              decoration: const InputDecoration(
+                hintText: 'Tìm theo tên hoặc khu vực',
+                prefixIcon: Icon(Icons.search_rounded),
+              ),
+            ),
+            const SizedBox(height: 16),
+            _filters(filter, (value) => setState(() => filter = value)),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Txt(
+                lots.isEmpty
+                    ? 'Không tìm thấy bãi đỗ. Hãy thử địa điểm khác.'
+                    : '${lots.length} bãi đỗ phù hợp',
+                color: ParkColors.muted,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class ParkingDetailScreen extends StatefulWidget {
-  const ParkingDetailScreen({super.key, required this.repository});
-  final ParkController repository;
-  @override
-  State<ParkingDetailScreen> createState() => _ParkingDetailScreenState();
+void startParkingBooking(BuildContext context, ParkController repository) {
+  final kinds = repository.bookingVehicleKinds;
+  if (kinds.length == 1) {
+    repository.selectBookingVehicleKind(kinds.single);
+    Navigator.pushNamed(context, '/booking/time');
+  } else {
+    Navigator.pushNamed(context, '/booking/vehicle-type');
+  }
 }
 
-class _ParkingDetailScreenState extends State<ParkingDetailScreen> {
+class ParkingDetailScreen extends StatelessWidget {
+  const ParkingDetailScreen({super.key, required this.repository});
+  final ParkController repository;
+
   @override
   Widget build(BuildContext context) {
-    final lot = widget.repository.lot;
+    final lot = repository.lot;
+    final colors = Theme.of(context).colorScheme;
     return ParkPage(
-      color: Colors.white,
       bottom: BottomAction(
         child: ParkButton(
           'Đặt chỗ đỗ xe',
-          onPressed: () {
-            final repository = widget.repository;
-            final kinds = repository.bookingVehicleKinds;
-            if (kinds.length == 1) {
-              repository.selectBookingVehicleKind(kinds.single);
-              Navigator.pushNamed(context, '/booking/time');
-            } else {
-              Navigator.pushNamed(context, '/booking/vehicle-type');
-            }
-          },
+          onPressed: () => startParkingBooking(context, repository),
         ),
       ),
       child: Column(
         children: [
-          SizedBox(
-            height: 267,
-            child: Stack(
-              children: [
-                const Positioned.fill(
-                  child: FigmaAsset(
-                    '13:429',
-                    'ParkingHeroArt',
-                    width: 390,
-                    height: 267,
+          PageHeading(
+            'Thông tin bãi đỗ',
+            trailing: IconButton(
+              tooltip: 'Lưu bãi đỗ',
+              onPressed:
+                  () => runAction(
+                    context,
+                    () => repository.toggleFavorite(lot.id),
                   ),
-                ),
-                Positioned(
-                  left: 22,
-                  top: 23,
-                  child: IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: Colors.white),
-                    tooltip: 'Quay lại',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const FigmaAsset('13:429', 'IconArrowLeft', size: 20),
-                  ),
-                ),
-                Positioned(
-                  right: 22,
-                  top: 23,
-                  child: IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: Colors.white),
-                    tooltip: 'Lưu bãi đỗ',
-                    onPressed:
-                        () => runAction(
-                          context,
-                          () => widget.repository.toggleFavorite(lot.id),
-                        ),
-                    icon:
-                        widget.repository.isFavorite(lot.id)
-                            ? const Icon(Icons.favorite, color: ParkColors.blue)
-                            : const FigmaAsset('13:429', 'IconHeart', size: 19),
-                  ),
-                ),
-              ],
+              icon: Icon(
+                repository.isFavorite(lot.id)
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                color: colors.primary,
+              ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Txt(lot.name, size: 24, weight: FontWeight.w700),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    FigmaAsset('13:429', 'IconMapPin', size: 18),
-                    SizedBox(width: 4),
-                    Expanded(
-                      child: Txt(lot.area, size: 13, color: ParkColors.muted),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 23),
-                Row(
-                  children: [
-                    const Pill(
-                      'SmartPark',
-                      color: Color(0xFFFFF6E7),
-                      icon: FigmaAsset('13:429', 'IconStar', size: 16),
-                    ),
-                    const SizedBox(width: 11),
-                    Pill(
-                      'Còn ${lot.spaces} chỗ',
-                      color: ParkColors.paleGreen,
-                      icon: const FigmaAsset('13:429', 'Dot', size: 9),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                const Divider(color: ParkColors.line),
-                const SizedBox(height: 14),
-                const Txt(
-                  'Thông tin bãi đỗ',
-                  size: 17,
-                  weight: FontWeight.w700,
-                ),
-                for (var i = 0; i < 3; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 20),
-                    child: Row(
-                      children: [
-                        FigmaAsset(
-                          '13:429',
-                          ['IconClock', 'IconShield', 'IconCar'][i],
-                          size: 20,
+                ParkCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AspectRatio(
+                        aspectRatio: 2,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            const _ParkingArt(),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor: .52,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 16),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Txt(
+                                          'Hiện còn',
+                                          size: 15,
+                                          color: Colors.white,
+                                          weight: FontWeight.w600,
+                                        ),
+                                        Txt(
+                                          '${lot.spaces}',
+                                          size: 42,
+                                          weight: FontWeight.w700,
+                                          color: Colors.white,
+                                        ),
+                                        const Txt(
+                                          'chỗ trống',
+                                          size: 16,
+                                          color: Colors.white,
+                                          weight: FontWeight.w600,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Txt(
-                            [
-                              'Đặt trước và xác nhận biển số',
-                              'Thanh toán tiền mặt khi xe ra',
-                              'Ô tô: ${money(lot.hourlyRate)}/h · Xe máy: ${money(lot.motorcycleRate)}/h',
-                            ][i],
-                            color: ParkColors.muted,
-                          ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Txt(lot.name, size: 21, weight: FontWeight.w700),
+                            const SizedBox(height: 6),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.location_on_outlined,
+                                  color: colors.primary,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Txt(
+                                    lot.area,
+                                    color: ParkColors.muted,
+                                    size: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                const Txt('Giá gửi xe', size: 18, weight: FontWeight.w700),
+                const SizedBox(height: 10),
+                ParkCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      for (final car in [true, false]) ...[
+                        if (!car) const Divider(height: 24),
+                        Row(
+                          children: [
+                            VehicleIcon(car ? 'car' : 'motorcycle'),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  Txt(
+                                    car ? 'Ô tô' : 'Xe máy',
+                                    size: 16,
+                                    weight: FontWeight.w600,
+                                  ),
+                                  Txt(
+                                    '${money(car ? lot.hourlyRate : lot.motorcycleRate)}/giờ',
+                                    size: 16,
+                                    color:
+                                        car
+                                            ? ParkColors.blue
+                                            : ParkColors.green,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                const SizedBox(height: 28),
-                const Divider(color: ParkColors.line),
-                const SizedBox(height: 10),
-                const Txt('Giá từ', size: 12, color: ParkColors.muted),
-                const SizedBox(height: 5),
-                Row(
-                  children: [
-                    Txt(
-                      money(lot.hourlyRate),
-                      size: 24,
-                      weight: FontWeight.w700,
-                    ),
-                    const SizedBox(width: 8),
-                    const Txt('/ giờ', size: 13, color: ParkColors.muted),
-                  ],
+                ),
+                const SizedBox(height: 14),
+                const Txt(
+                  'Đặt trước bằng biển số xe. Chỗ trống sẽ được kiểm tra theo loại xe và thời gian bạn chọn.',
+                  size: 13,
+                  color: ParkColors.muted,
+                  height: 1.45,
                 ),
               ],
             ),

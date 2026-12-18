@@ -7,6 +7,9 @@ import '../domain/plate_scanning.dart';
 import 'plate_camera_image.dart';
 
 class LivePlateReader {
+  PlateCameraImage? _guide;
+  int _rotation = 0;
+  PlateCapture? capture(PlateLine bounds) => _guide?.capture(bounds, _rotation);
   final _recognizer = TextRecognizer(script: TextRecognitionScript.latin);
   Future<void> prepare() async {
     if (!Platform.isAndroid && !Platform.isIOS) {
@@ -41,6 +44,8 @@ class LivePlateReader {
       throw const ParkFailure('Camera trả về hướng ảnh không hỗ trợ.');
     }
     final cropped = preparePlateCameraImage(image, degrees, android: android);
+    _guide = cropped;
+    _rotation = degrees;
     if (!cropped.usable) return null;
     final recognized = await _recognizer.processImage(
       InputImage.fromBytes(
@@ -76,7 +81,8 @@ class LivePlateReader {
     ];
   }
 
-  Future<List<PlateLine>?> readPhoto(XFile file, {bool mirrored = false}) =>
-      throw UnsupportedError('Native scanning uses the live image stream.');
+  Future<({bool skipped, List<PlateLine>? lines})> readCamera(
+    CameraController camera,
+  ) => throw UnsupportedError('Native scanning uses the live image stream.');
   Future<void> close() => _recognizer.close();
 }

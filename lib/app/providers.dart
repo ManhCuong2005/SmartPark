@@ -12,6 +12,7 @@ import '../data/device_location_service.dart';
 import '../data/map_tile_provider.dart';
 import '../data/firebase_device_notifications.dart';
 import '../data/supabase_parking_repository.dart';
+import '../data/supabase_parking_chat.dart';
 import '../domain/parking_repository.dart';
 import '../domain/location_service.dart';
 import '../presentation/park_controller.dart';
@@ -22,6 +23,9 @@ final parkingRepositoryProvider = Provider<ParkingRepository>(
 );
 final payosTopupRepositoryProvider = Provider(
   (ref) => PayosTopupRepository(Supabase.instance.client),
+);
+final parkingChatProvider = Provider(
+  (ref) => SupabaseParkingChat(Supabase.instance.client).send,
 );
 final parkControllerProvider = ChangeNotifierProvider<ParkController>((ref) {
   final controller = ParkController(

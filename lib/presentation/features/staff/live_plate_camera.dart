@@ -11,11 +11,21 @@ class LivePlateCamera extends StatefulWidget {
     super.key,
     required this.onFrame,
     this.shouldRead,
+    this.manual = false,
+    this.readEpoch,
+    this.onReady,
     required this.settingsKey,
     this.onCameraChanged,
   });
-  final Future<void> Function(List<String>?) onFrame;
+  final Future<void> Function(
+    List<String>?, {
+    PlateCapture? Function()? capture,
+  })
+  onFrame;
   final bool Function()? shouldRead;
+  final bool manual;
+  final ValueChanged<bool>? onReady;
+  final int Function()? readEpoch;
   final String settingsKey;
   final VoidCallback? onCameraChanged;
   @override
@@ -28,7 +38,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
   LivePlateReader? _reader;
   Future<void>? _frame, _opening, _releasing;
   Timer? _webTimer;
-  DateTime _lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
+  final _nativeInterval = Stopwatch();
   String? _error;
   bool _active = true, _closing = false;
   bool _ready = false;
@@ -36,8 +46,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
   List<CameraDescription> _cameras = [];
   String? _selectedCamera;
   int _generation = 0;
-  List<PlateTarget> _targets = [];
-  int _framesRead = 0;
+  final _targets = ValueNotifier<List<PlateTarget>>(const []);
 
   @override
   void initState() {
@@ -53,13 +62,19 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     if (!mounted || !_active || _closing) return;
     final generation = ++_generation;
     try {
-      final cameras = await availableCameras();
+      // Some devices never answer discovery. Keep manual entry and retry usable.
+      final discovery = availableCameras();
+      final cameras =
+          widget.manual
+              ? await discovery.timeout(const Duration(seconds: 12))
+              : await discovery;
       if (!mounted || !_active || generation != _generation) return;
       if (cameras.isEmpty) throw StateError('Không tìm thấy camera.');
       final preferences = await SharedPreferences.getInstance();
       _selectedCamera ??= preferences.getString(widget.settingsKey);
+      if (!mounted || !_active || generation != _generation) return;
       _cameras = cameras;
-      if ((_selectedCamera == null && cameras.length > 1) ||
+      if ((!widget.manual && _selectedCamera == null && cameras.length > 1) ||
           (_selectedCamera != null &&
               !cameras.any((c) => c.name == _selectedCamera))) {
         setState(() => _chooseCamera = true);
@@ -85,8 +100,13 @@ class _LivePlateCameraState extends State<LivePlateCamera>
       await camera.initialize();
       if (!mounted || !_active || generation != _generation) return;
       if (!kIsWeb) {
-        await camera.setFocusMode(FocusMode.auto);
-        await camera.setExposureMode(ExposureMode.auto);
+        try {
+          await camera.setFocusMode(FocusMode.auto);
+          await camera.setExposureMode(ExposureMode.auto);
+        } on CameraException {
+          // Fixed-focus cameras can still deliver readable frames.
+          if (!widget.manual) rethrow;
+        }
       }
       final reader = LivePlateReader();
       _reader = reader;
@@ -96,7 +116,10 @@ class _LivePlateCameraState extends State<LivePlateCamera>
         _error = null;
         _ready = true;
       });
+      widget.onReady?.call(true);
       if (kIsWeb) {
+        // The timer already limits sampling. A second wall-clock check can
+        // discard alternate ticks when the browser fires slightly early.
         _webTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
           if (_canRead) {
             _frame = _readPhoto(
@@ -118,6 +141,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
       }
     } catch (error) {
       if (mounted && generation == _generation) {
+        widget.onReady?.call(false);
         setState(
           () =>
               _error =
@@ -130,16 +154,20 @@ class _LivePlateCameraState extends State<LivePlateCamera>
   }
 
   bool get _canRead {
-    final now = DateTime.now();
     if (!_active ||
         _closing ||
         _error != null ||
         _frame != null ||
         !(widget.shouldRead?.call() ?? true) ||
-        now.difference(_lastFrame) < const Duration(milliseconds: 80)) {
+        (_nativeInterval.isRunning &&
+            _nativeInterval.elapsedMilliseconds < 80)) {
       return false;
     }
-    _lastFrame = now;
+    if (!kIsWeb) {
+      _nativeInterval
+        ..reset()
+        ..start();
+    }
     return true;
   }
 
@@ -149,16 +177,20 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     LivePlateReader reader,
   ) async {
     try {
+      final epoch = widget.readEpoch?.call();
       final lines = await reader.read(
         image,
         camera.description,
         camera.value.deviceOrientation,
       );
-      if (mounted && _active) {
-        await _deliver(lines);
+      if (mounted &&
+          _active &&
+          camera == _camera &&
+          epoch == widget.readEpoch?.call()) {
+        await _deliver(lines, reader);
       }
     } catch (error) {
-      _frameError(error);
+      if (camera == _camera) _frameError(error);
     }
   }
 
@@ -167,32 +199,51 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     LivePlateReader reader,
   ) async {
     try {
-      final photo = await camera.takePicture();
-      final lines = await reader.readPhoto(
-        photo,
-        mirrored: camera.description.lensDirection != CameraLensDirection.back,
-      );
-      if (mounted && _active) {
-        await _deliver(lines);
+      final epoch = widget.readEpoch?.call();
+      final result = await reader.readCamera(camera);
+      if (!result.skipped &&
+          mounted &&
+          _active &&
+          camera == _camera &&
+          epoch == widget.readEpoch?.call()) {
+        await _deliver(result.lines, reader);
       }
     } catch (error) {
-      _frameError(error);
+      if (camera == _camera) _frameError(error);
     }
   }
 
-  Future<void> _deliver(List<PlateLine>? lines) async {
+  Future<void> _deliver(List<PlateLine>? lines, LivePlateReader reader) async {
     final targets = lines == null ? <PlateTarget>[] : scanTargets(lines);
-    setState(() {
-      _targets = targets;
-      _framesRead++;
-    });
+    if (!widget.manual && !_sameTargets(targets)) _targets.value = targets;
     await widget.onFrame(
       lines == null ? null : targets.map((t) => t.plate).toList(),
+      capture:
+          targets.length == 1
+              ? () => reader.capture(targets.single.bounds)
+              : null,
     );
+  }
+
+  bool _sameTargets(List<PlateTarget> next) {
+    final previous = _targets.value;
+    if (next.length != previous.length) return false;
+    for (var i = 0; i < next.length; i++) {
+      final a = previous[i].bounds, b = next[i].bounds;
+      if (next[i].plate != previous[i].plate ||
+          (a.left - b.left).abs() > .002 ||
+          (a.top - b.top).abs() > .002 ||
+          (a.right - b.right).abs() > .002 ||
+          (a.bottom - b.bottom).abs() > .002) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void _frameError(Object error) {
     if (mounted && _active) {
+      widget.onReady?.call(false);
       setState(() => _error = 'Camera/OCR gặp lỗi.\n$error');
     }
   }
@@ -222,9 +273,9 @@ class _LivePlateCameraState extends State<LivePlateCamera>
   Future<void> _release() =>
       _releasing ??= _disposeCamera().whenComplete(() => _releasing = null);
   Future<void> _disposeCamera() async {
+    if (_ready && mounted && !_closing) widget.onReady?.call(false);
     _ready = false;
-    _targets = [];
-    _framesRead = 0;
+    if (mounted && !_closing) _targets.value = const [];
     _webTimer?.cancel();
     _webTimer = null;
     final camera = _camera;
@@ -255,6 +306,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
   @override
   void dispose() {
     _closing = true;
+    _targets.dispose();
     _active = false;
     _generation++;
     WidgetsBinding.instance.removeObserver(this);
@@ -280,7 +332,10 @@ class _LivePlateCameraState extends State<LivePlateCamera>
             for (var i = 0; i < _cameras.length; i++)
               TextButton(
                 onPressed: () => _selectCamera(_cameras[i].name),
-                child: Text('Camera ${i + 1} · ${_cameras[i].name}'),
+                child: Text(
+                  'Camera ${i + 1} · ${_cameras[i].name}',
+                  style: const TextStyle(color: Colors.white),
+                ),
               ),
           ],
         ),
@@ -288,13 +343,15 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     }
     if (_error != null) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                _error!,
+                widget.manual
+                    ? 'Chưa mở được camera hoặc OCR. Hãy kiểm tra quyền camera hoặc nhập biển số.'
+                    : _error!,
                 style: const TextStyle(color: Colors.white),
                 textAlign: TextAlign.center,
               ),
@@ -304,7 +361,10 @@ class _LivePlateCameraState extends State<LivePlateCamera>
                   await _release();
                   await _open();
                 },
-                child: const Text('Mở lại camera'),
+                child: const Text(
+                  'Mở lại camera',
+                  style: TextStyle(color: Colors.white),
+                ),
               ),
             ],
           ),
@@ -332,27 +392,15 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     // AspectRatio keeps the guide coordinates identical to OCR coordinates.
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Text(
-            _framesRead == 0
-                ? 'Đang chờ khung hình đầu tiên…'
-                : _targets.isEmpty
-                ? 'Tự quét · Đã đọc $_framesRead khung · Đưa biển số gần hơn trong khung'
-                : _targets.length > 1
-                ? 'Có nhiều biển gần nhau · Chỉ giữ một xe trong vùng quét'
-                : 'Đã khoanh vùng biển số',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white70),
-          ),
-        ),
         if (_cameras.length > 1)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: DropdownButton<String>(
               value: _selectedCamera,
               isExpanded: true,
-              dropdownColor: const Color(0xFF102329),
+              underline: const SizedBox.shrink(),
+              iconEnabledColor: Colors.white70,
+              dropdownColor: const Color(0xFF132944),
               style: const TextStyle(color: Colors.white),
               items: [
                 for (var i = 0; i < _cameras.length; i++)
@@ -381,7 +429,9 @@ class _LivePlateCameraState extends State<LivePlateCamera>
                 child: Transform.flip(
                   flipX: flipPreview,
                   child: IgnorePointer(
-                    child: CustomPaint(painter: _ScanGuide(_targets)),
+                    child: RepaintBoundary(
+                      child: CustomPaint(painter: _ScanGuide(_targets)),
+                    ),
                   ),
                 ),
               ),
@@ -394,8 +444,8 @@ class _LivePlateCameraState extends State<LivePlateCamera>
 }
 
 class _ScanGuide extends CustomPainter {
-  const _ScanGuide(this.targets);
-  final List<PlateTarget> targets;
+  _ScanGuide(this.listenable) : super(repaint: listenable);
+  final ValueNotifier<List<PlateTarget>> listenable;
   @override
   void paint(Canvas canvas, Size size) {
     final region = Rect.fromLTRB(
@@ -417,6 +467,7 @@ class _ScanGuide extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3,
     );
+    final targets = listenable.value;
     for (final target in targets) {
       final bounds = target.bounds;
       canvas.drawRect(
@@ -437,5 +488,5 @@ class _ScanGuide extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ScanGuide oldDelegate) =>
-      oldDelegate.targets != targets;
+      oldDelegate.listenable != listenable;
 }

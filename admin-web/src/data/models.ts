@@ -121,8 +121,8 @@ export const emptyData: AdminData = {
   notifications: [],
 };
 
-export const money = (n: number) =>
-  new Intl.NumberFormat("vi-VN").format(Math.round(n)) + "đ";
+const currency = new Intl.NumberFormat("vi-VN");
+export const money = (n: number) => currency.format(Math.round(n)) + "đ";
 
 export function compactMoney(n: number): string {
   const abs = Math.abs(n);
@@ -144,11 +144,15 @@ export const localDate = (value: string | Date = new Date()) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
+const localTime = new Intl.DateTimeFormat("vi-VN", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
 export function formatTime(value: string | Date | null | undefined): string {
   if (!value) return "—";
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  return localTime.format(d);
 }
 
 export function formatDateTime(

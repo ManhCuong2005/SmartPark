@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
 import 'booking_history_data.dart';
+import 'ticket_pass.dart';
 
 class TicketHistoryScreen extends StatefulWidget {
   const TicketHistoryScreen({super.key, required this.repository});
@@ -13,16 +14,23 @@ class TicketHistoryScreen extends StatefulWidget {
 class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
   final _scroll = ScrollController();
   final _search = TextEditingController();
-  bool _activeTab = true, _showAllActive = false, _cancelled = false;
-  String _query = '';
+  bool _current = true;
+  String _filter = 'all';
+  static const _filters = {
+    'all': 'Tất cả',
+    'completed': 'Hoàn thành',
+    'cancelled': 'Đã hủy',
+    'expired': 'Hết hạn',
+  };
 
-  void _selectTab(bool active) {
+  void _selectTab(bool current) {
+    if (_current == current) return;
+    FocusScope.of(context).unfocus();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _search.clear();
     setState(() {
-      _activeTab = active;
-      _cancelled = false;
-      _query = '';
+      _current = current;
+      _filter = 'all';
     });
   }
 
@@ -40,37 +48,146 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
     super.dispose();
   }
 
+  Widget _tabs(int count) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return PinnedHeaderSliver(
+      child: ColoredBox(
+        color: theme.scaffoldBackgroundColor,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+          child: Material(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(15),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  for (final current in [true, false])
+                    Expanded(
+                      child: Semantics(
+                        selected: _current == current,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            backgroundColor:
+                                _current == current
+                                    ? ParkColors.blue
+                                    : Colors.transparent,
+                            foregroundColor:
+                                _current == current
+                                    ? Colors.white
+                                    : colors.onSurfaceVariant,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            minimumSize: const Size(0, 44),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => _selectTab(current),
+                          child: Text(
+                            !current
+                                ? 'Lịch sử'
+                                : count > 1
+                                ? 'Hiện tại ($count)'
+                                : 'Hiện tại',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _archiveTools(List<HistoryBooking> history) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const ValueKey('history-search'),
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: colors.surface,
+                hintText: 'Tên bãi, biển số hoặc ngày',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon:
+                    _search.text.isEmpty
+                        ? null
+                        : IconButton(
+                          tooltip: 'Xóa tìm kiếm',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setState(_search.clear),
+                        ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final option in _filters.entries)
+                  if (option.key == 'all' ||
+                      option.key == _filter ||
+                      history.any((b) => b.status == option.key))
+                    ChoiceChip(
+                      label: Text(option.value),
+                      selected: _filter == option.key,
+                      showCheckmark: false,
+                      selectedColor: ParkColors.blue,
+                      backgroundColor: colors.surface,
+                      side: BorderSide(
+                        color:
+                            _filter == option.key
+                                ? ParkColors.blue
+                                : theme.dividerColor,
+                      ),
+                      labelStyle: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            _filter == option.key
+                                ? Colors.white
+                                : colors.onSurface,
+                      ),
+                      onSelected: (_) => setState(() => _filter = option.key),
+                    ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = widget.repository;
     final data = BookingHistoryData.fromSnapshot(repo.snapshot, repo.userId);
-    final theme = Theme.of(context), colors = theme.colorScheme;
-    final completed = data.ended.where((b) => !b.isCancelled).toList();
-    final cancelled = data.ended.where((b) => b.isCancelled).toList();
-    final active = _showAllActive ? data.active : data.active.take(1).toList();
-    final query = _query.trim().toLowerCase();
+    final colors = Theme.of(context).colorScheme;
+    final query = _search.text.trim().toLowerCase();
+    final plate = query.replaceAll(RegExp(r'[.\s-]'), '');
     final ended =
-        (_cancelled ? cancelled : completed)
-            .where(
-              (b) =>
-                  query.isEmpty ||
-                  '${b.lotName} ${b.plate} ${b.dateLabel}'
-                      .toLowerCase()
-                      .contains(query),
-            )
-            .toList();
-    final archive = <({String? month, HistoryBooking? booking})>[];
-    String? previousMonth;
-    for (final b in ended) {
-      final month = 'Tháng ${b.sortTime.month}/${b.sortTime.year}';
-      if (previousMonth != month) {
-        archive.add((month: month, booking: null));
-        previousMonth = month;
-      }
-      archive.add((month: null, booking: b));
-    }
+        _current
+            ? data.ended.where((b) => b.status == 'completed').take(2).toList()
+            : data.ended.where((b) {
+              if (_filter != 'all' && b.status != _filter) return false;
+              return query.isEmpty ||
+                  b.lotName.toLowerCase().contains(query) ||
+                  b.dateLabel.contains(query) ||
+                  (plate.isNotEmpty && b.plate.toLowerCase().contains(plate));
+            }).toList();
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
@@ -84,231 +201,203 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
                       key: const PageStorageKey('booking-history-scroll'),
                       controller: _scroll,
                       physics: const AlwaysScrollableScrollPhysics(),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
                       slivers: [
-                        const SliverToBoxAdapter(
-                          child: PageHeading('Lịch sử đặt chỗ', back: false),
-                        ),
-                        SliverPersistentHeader(
-                          pinned: true,
-                          delegate: _HistoryTabsHeader(
-                            background: theme.scaffoldBackgroundColor,
-                            child: _HistoryTabs(
-                              active: _activeTab,
-                              onChanged: _selectTab,
-                            ),
-                          ),
-                        ),
-                        if (_activeTab) ...[
-                          if (data.active.isEmpty)
-                            const SliverPadding(
-                              padding: EdgeInsets.fromLTRB(22, 12, 22, 0),
-                              sliver: SliverToBoxAdapter(
-                                child: _HistoryEmpty(
-                                  title: 'Chưa có vé đang hoạt động',
-                                  message:
-                                      'Vé đặt chỗ mới sẽ xuất hiện tại đây để bạn đối chiếu biển số khi đến bãi.',
-                                ),
-                              ),
-                            ),
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(22, 12, 22, 0),
-                            sliver: SliverList(
-                              delegate: SliverChildBuilderDelegate(
-                                (context, i) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 16),
-                                  child: _ActiveBookingCard(
-                                    booking: active[i],
-                                    onTap: () => _open(active[i]),
-                                  ),
-                                ),
-                                childCount: active.length,
-                              ),
-                            ),
-                          ),
-                          if (data.active.length > 1)
-                            SliverToBoxAdapter(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 22,
-                                ),
-                                child: TextButton(
-                                  onPressed:
-                                      () => setState(
-                                        () => _showAllActive = !_showAllActive,
-                                      ),
-                                  child: Text(
-                                    _showAllActive
-                                        ? 'Thu gọn vé đang hoạt động'
-                                        : 'Xem tất cả ${data.active.length} vé đang hoạt động',
-                                  ),
-                                ),
-                              ),
-                            ),
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(22, 0, 16, 8),
-                              child: Row(
-                                children: [
-                                  const Expanded(
-                                    child: Txt(
-                                      'Gần đây',
-                                      size: 18,
-                                      weight: FontWeight.w700,
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 10, 10, 4),
+                            child: Row(
+                              children: [
+                                const DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: ParkColors.blue,
+                                    borderRadius: BorderRadius.all(
+                                      Radius.circular(11),
                                     ),
                                   ),
-                                  if (data.ended.isNotEmpty)
+                                  child: Padding(
+                                    padding: EdgeInsets.all(7),
+                                    child: Icon(
+                                      Icons.confirmation_number_outlined,
+                                      color: Colors.white,
+                                      size: 21,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Txt(
+                                    'Vé của tôi',
+                                    size: 22,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Làm mới vé',
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  onPressed: repo.refresh,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        _tabs(data.active.length),
+                        if (_current) ...[
+                          if (data.active.isEmpty)
+                            SliverToBoxAdapter(
+                              child: _EmptyTickets(
+                                title: 'Chưa có vé đang hoạt động',
+                                message:
+                                    'Chọn bãi trên bản đồ để đặt chỗ cho xe của bạn.',
+                                action: FilledButton.icon(
+                                  onPressed:
+                                      () => Navigator.pushNamed(
+                                        context,
+                                        '/parking/map',
+                                      ),
+                                  icon: const Icon(
+                                    Icons.map_outlined,
+                                    size: 19,
+                                  ),
+                                  label: const Text('Tìm bãi đỗ'),
+                                ),
+                              ),
+                            ),
+                          SliverList.builder(
+                            itemCount: data.active.length,
+                            itemBuilder: (_, i) {
+                              final b = data.active[i];
+                              return Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  18,
+                                  0,
+                                  18,
+                                  12,
+                                ),
+                                child: TicketPass(
+                                  key: ValueKey('history-active-${b.id}'),
+                                  lotName: b.lotName,
+                                  plate: b.plate,
+                                  status: b.status,
+                                  startsAt: b.startsAt,
+                                  endsAt: b.endsAt,
+                                  checkedInAt: b.checkedInAt,
+                                  checkedOutAt: b.checkedOutAt,
+                                  onTap: () => _open(b),
+                                  footer: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Txt(
+                                              b.priceCaption,
+                                              size: 12,
+                                              color: ParkColors.muted,
+                                            ),
+                                            Txt(
+                                              money(b.amount),
+                                              size: 17,
+                                              weight: FontWeight.w700,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      const Txt(
+                                        'Xem vé',
+                                        color: ParkColors.blue,
+                                        weight: FontWeight.w700,
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: colors.primary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          if (ended.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  18,
+                                  0,
+                                  10,
+                                  4,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Expanded(
+                                      child: Txt(
+                                        'Gần đây',
+                                        size: 19,
+                                        weight: FontWeight.w700,
+                                      ),
+                                    ),
                                     TextButton(
                                       onPressed: () => _selectTab(false),
                                       child: const Text('Xem tất cả'),
                                     ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (completed.isEmpty)
-                            const SliverToBoxAdapter(
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(22, 0, 22, 24),
-                                child: Text(
-                                  'Các lượt gửi xe đã hoàn thành sẽ được lưu tại đây.',
-                                ),
-                              ),
-                            ),
-                          SliverPadding(
-                            padding: const EdgeInsets.symmetric(horizontal: 22),
-                            sliver: SliverList(
-                              delegate: SliverChildBuilderDelegate(
-                                (context, i) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 16),
-                                  child: _HistoryBookingCard(
-                                    booking: completed[i],
-                                    onTap: () => _open(completed[i]),
-                                  ),
-                                ),
-                                childCount: completed.length.clamp(0, 2),
-                              ),
-                            ),
-                          ),
-                          if (cancelled.isNotEmpty && completed.isEmpty)
-                            SliverToBoxAdapter(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 22,
-                                ),
-                                child: TextButton(
-                                  onPressed: () {
-                                    _selectTab(false);
-                                    setState(() => _cancelled = true);
-                                  },
-                                  child: Text(
-                                    'Xem ${cancelled.length} vé đã hủy',
-                                  ),
+                                  ],
                                 ),
                               ),
                             ),
                         ] else ...[
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(22, 12, 22, 0),
+                          if (data.ended.isNotEmpty) _archiveTools(data.ended),
+                          if (ended.isEmpty)
+                            SliverToBoxAdapter(
+                              child: _EmptyTickets(
+                                title:
+                                    data.ended.isEmpty
+                                        ? 'Chưa có lịch sử gửi xe'
+                                        : 'Không tìm thấy vé phù hợp',
+                                message:
+                                    data.ended.isEmpty
+                                        ? 'Vé đã hoàn thành, đã hủy hoặc hết hạn sẽ xuất hiện ở đây.'
+                                        : 'Thử tên bãi, biển số khác hoặc đổi bộ lọc.',
+                              ),
+                            ),
+                        ],
+                        SliverList.builder(
+                          itemCount: ended.length,
+                          itemBuilder: (_, i) {
+                            final b = ended[i];
+                            final date = b.sortTime;
+                            final month =
+                                !_current &&
+                                (i == 0 ||
+                                    !DateUtils.isSameMonth(
+                                      date,
+                                      ended[i - 1].sortTime,
+                                    ));
+                            return Padding(
+                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  TextField(
-                                    key: const ValueKey('history-search'),
-                                    controller: _search,
-                                    onChanged:
-                                        (value) =>
-                                            setState(() => _query = value),
-                                    decoration: const InputDecoration(
-                                      hintText: 'Tìm bãi hoặc biển số',
-                                      prefixIcon: Icon(Icons.search, size: 20),
+                                  if (month)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      child: Txt(
+                                        'Tháng ${date.month}/${date.year}',
+                                        weight: FontWeight.w600,
+                                        color: ParkColors.muted,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: [
-                                      ChoiceChip(
-                                        label: Text(
-                                          'Đã kết thúc (${completed.length})',
-                                        ),
-                                        selected: !_cancelled,
-                                        onSelected:
-                                            (_) => setState(
-                                              () => _cancelled = false,
-                                            ),
-                                      ),
-                                      ChoiceChip(
-                                        label: Text(
-                                          'Đã hủy (${cancelled.length})',
-                                        ),
-                                        selected: _cancelled,
-                                        onSelected:
-                                            (_) => setState(
-                                              () => _cancelled = true,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
+                                  _Receipt(booking: b, onTap: () => _open(b)),
                                 ],
                               ),
-                            ),
-                          ),
-                          if (ended.isEmpty)
-                            SliverPadding(
-                              padding: const EdgeInsets.all(22),
-                              sliver: SliverToBoxAdapter(
-                                child: _HistoryEmpty(
-                                  title:
-                                      query.isNotEmpty
-                                          ? 'Không tìm thấy vé phù hợp'
-                                          : _cancelled
-                                          ? 'Chưa có vé đã hủy'
-                                          : 'Chưa có lượt gửi xe hoàn thành',
-                                  message:
-                                      query.isNotEmpty
-                                          ? 'Thử tìm bằng tên bãi, biển số hoặc ngày đặt chỗ.'
-                                          : 'Lịch sử sẽ tự cập nhật sau khi máy chủ xác nhận thay đổi.',
-                                ),
-                              ),
-                            ),
-                          SliverPadding(
-                            padding: const EdgeInsets.symmetric(horizontal: 22),
-                            sliver: SliverList(
-                              delegate: SliverChildBuilderDelegate((
-                                context,
-                                i,
-                              ) {
-                                final item = archive[i];
-                                if (item.month != null) {
-                                  return Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: 20,
-                                      bottom: 12,
-                                    ),
-                                    child: Text(
-                                      item.month!,
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  );
-                                }
-                                final booking = item.booking!;
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 16),
-                                  child: _HistoryBookingCard(
-                                    booking: booking,
-                                    onTap: () => _open(booking),
-                                  ),
-                                );
-                              }, childCount: archive.length),
-                            ),
-                          ),
-                        ],
-                        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                            );
+                          },
+                        ),
+                        const SliverToBoxAdapter(child: SizedBox(height: 12)),
                       ],
                     ),
                   ),
@@ -323,341 +412,118 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
   }
 }
 
-class _HistoryTabs extends StatelessWidget {
-  const _HistoryTabs({required this.active, required this.onChanged});
-  final bool active;
-  final ValueChanged<bool> onChanged;
-  @override
-  Widget build(BuildContext context) => Material(
-    color: _historyCardColor(context),
-    borderRadius: BorderRadius.circular(13),
-    child: Padding(
-      padding: const EdgeInsets.all(4),
-      child: Row(
-        children: [
-          for (final isActive in [true, false])
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: active == isActive,
-                child: Material(
-                  color:
-                      active == isActive ? ParkColors.blue : Colors.transparent,
-                  borderRadius: BorderRadius.circular(11),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(11),
-                    onTap: () => onChanged(isActive),
-                    child: SizedBox(
-                      height: 40,
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Text(
-                              isActive ? 'Đang hoạt động' : 'Đã hoàn thành',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color:
-                                    active == isActive
-                                        ? Colors.white
-                                        : Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _HistoryTabsHeader extends SliverPersistentHeaderDelegate {
-  _HistoryTabsHeader({required this.child, required this.background});
-  final Widget child;
-  final Color background;
-  @override
-  double get minExtent => 64;
-  @override
-  double get maxExtent => 64;
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) => ColoredBox(
-    color: background,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
-      child: child,
-    ),
-  );
-  @override
-  bool shouldRebuild(covariant _HistoryTabsHeader oldDelegate) =>
-      child != oldDelegate.child || background != oldDelegate.background;
-}
-
-class _ActiveBookingCard extends StatelessWidget {
-  const _ActiveBookingCard({required this.booking, required this.onTap});
+class _Receipt extends StatelessWidget {
+  const _Receipt({required this.booking, required this.onTap});
   final HistoryBooking booking;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
-    final parked = booking.status == 'parked';
-    final muted = _historyMuted(context);
-    return Semantics(
-      button: true,
-      label: 'Mở vé ${booking.plate} tại ${booking.lotName}',
-      child: ParkCard(
-        key: ValueKey('history-active-${booking.id}'),
-        color: _historyCardColor(context),
-        borderColor: _historyBorderColor(context),
-        padding: const EdgeInsets.all(18),
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 148),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  if (parked)
-                    const FigmaAsset('16:390', 'Status', size: 9)
-                  else
-                    const Icon(
-                      Icons.schedule_outlined,
-                      size: 13,
-                      color: ParkColors.blue,
-                    ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      parked ? 'ĐANG SỬ DỤNG' : 'ĐÃ ĐẶT CHỖ',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: parked ? ParkColors.green : ParkColors.blue,
-                      ),
-                    ),
-                  ),
-                  Flexible(
-                    child: Text(
-                      booking.plate,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: muted),
-                    ),
-                  ),
-                ],
+    final b = booking;
+    final colors = Theme.of(context).colorScheme;
+    return ParkCard(
+      key: ValueKey('history-ended-${b.id}'),
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
+      child: Row(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: .10),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Icon(
+                b.motorcycle
+                    ? Icons.two_wheeler_rounded
+                    : Icons.directions_car_outlined,
+                semanticLabel: b.motorcycle ? 'Xe máy' : 'Ô tô',
+                color: colors.primary,
               ),
-              const SizedBox(height: 20),
-              Text(
-                booking.lotName,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  height: 1.3,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Txt(b.lotName, size: 16, weight: FontWeight.w700),
+                const SizedBox(height: 4),
+                Txt(
+                  '${b.plate} · ${b.dateLabel}',
+                  size: 12,
+                  color: ParkColors.muted,
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                booking.timeLabel,
-                style: TextStyle(fontSize: 12, color: muted, height: 1.4),
-              ),
-              const SizedBox(height: 18),
-              Divider(height: 1, color: _historyBorderColor(context)),
-              const SizedBox(height: 14),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Text(
-                      booking.slotCode.isEmpty
-                          ? 'Xem vị trí trên vé'
-                          : 'Vị trí ${booking.slotCode}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                const SizedBox(height: 6),
+                if (b.isExpired || b.isCancelled)
+                  Txt(
+                    b.isExpired
+                        ? 'Hết hạn · Chưa sử dụng'
+                        : b.prepaid
+                        ? 'Đã hủy · Đã hoàn tiền'
+                        : 'Đã hủy · Không thu phí',
+                    color: ParkColors.muted,
+                    size: 13,
+                  )
+                else
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Txt(
+                        money(b.amount),
+                        weight: FontWeight.w700,
                         color: ParkColors.blue,
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        booking.priceCaption,
-                        style: TextStyle(fontSize: 10, color: muted),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        money(booking.amount),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                      Txt(b.durationLabel, size: 12, color: ParkColors.muted),
                     ],
                   ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          Icon(
+            Icons.chevron_right_rounded,
+            color: colors.onSurfaceVariant,
+            size: 20,
+          ),
+        ],
       ),
     );
   }
 }
 
-class _HistoryBookingCard extends StatelessWidget {
-  const _HistoryBookingCard({required this.booking, required this.onTap});
-  final HistoryBooking booking;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: 'Mở lịch sử ${booking.lotName}, ${booking.plate}',
-    child: ParkCard(
-      key: ValueKey('history-ended-${booking.id}'),
-      color: _historyCardColor(context),
-      borderColor: _historyBorderColor(context),
-      padding: const EdgeInsets.all(15),
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 70),
-        child: Row(
-          children: [
-            Container(
-              width: 55,
-              height: 56,
-              decoration: BoxDecoration(
-                color:
-                    Theme.of(context).brightness == Brightness.dark
-                        ? ParkColors.blue.withValues(alpha: .18)
-                        : ParkColors.paleBlue,
-                borderRadius: BorderRadius.circular(15),
-              ),
-              alignment: Alignment.center,
-              child:
-                  booking.motorcycle
-                      ? const Icon(
-                        Icons.two_wheeler_outlined,
-                        size: 29,
-                        color: ParkColors.blue,
-                      )
-                      : const FigmaAsset('16:390', 'IconCar', size: 29),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    booking.lotName,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      height: 1.3,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    '${booking.dateLabel} · ${booking.durationLabel}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: _historyMuted(context),
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    booking.isCancelled || booking.isExpired
-                        ? booking.isExpired
-                            ? 'Hết hạn · Chưa sử dụng'
-                            : 'Đã hủy · Không thu phí'
-                        : money(booking.amount),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color:
-                          booking.isCancelled || booking.isExpired
-                              ? _historyMuted(context)
-                              : ParkColors.blue,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            const FigmaAsset('16:390', 'IconChevronRight', size: 21),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-Color _historyMuted(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-        ? Theme.of(context).colorScheme.onSurfaceVariant
-        : ParkColors.muted;
-
-Color _historyCardColor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF182536)
-        : Colors.white;
-Color _historyBorderColor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF2B3B50)
-        : ParkColors.line;
-
-class _HistoryEmpty extends StatelessWidget {
-  const _HistoryEmpty({required this.title, required this.message});
+class _EmptyTickets extends StatelessWidget {
+  const _EmptyTickets({
+    required this.title,
+    required this.message,
+    this.action,
+  });
   final String title, message;
+  final Widget? action;
   @override
-  Widget build(BuildContext context) => ParkCard(
-    color: _historyCardColor(context),
-    borderColor: _historyBorderColor(context),
-    child: Column(
-      children: [
-        const Icon(
-          Icons.confirmation_number_outlined,
-          color: ParkColors.blue,
-          size: 30,
-        ),
-        const SizedBox(height: 12),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.5,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+    child: ParkCard(
+      child: Column(
+        children: [
+          Icon(
+            Icons.confirmation_number_outlined,
+            color: Theme.of(context).colorScheme.primary,
+            size: 40,
           ),
-        ),
-      ],
+          const SizedBox(height: 14),
+          Txt(
+            title,
+            size: 17,
+            weight: FontWeight.w700,
+            align: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          Txt(message, color: ParkColors.muted, align: TextAlign.center),
+          if (action != null) ...[const SizedBox(height: 18), action!],
+        ],
+      ),
     ),
   );
 }

@@ -1,7 +1,7 @@
 # SmartPark
 
 Ứng dụng đặt chỗ và quản lý bãi đỗ xe tích hợp nhận diện biển số on-device.
-Flutter cho khách/máy quét tự động; React + TypeScript cho admin. Supabase Cloud là
+Flutter cho khách, nhân viên và kiosk. React + TypeScript cho admin. Supabase Cloud là
 backend và CSDL online duy nhất. Drift/SQLite lưu cache và hàng đợi offline.
 
 Source đã chuyển từ prototype sang repository thật; không tự tạo dữ liệu demo.
@@ -13,7 +13,7 @@ biểu đồ được điều chỉnh để thể hiện dữ liệu, trạng th
 Xem [thiết lập Supabase và tài khoản](docs/SUPABASE_SETUP.md). Chủ project đã xác
 nhận chạy migration 001/002/004 và `supabase/setup-reminder-scheduler.sql` trên
 Cloud. Không chạy lại migration; kiểm tra lượt chạy Cron và luồng nhắc thật.
-Phiên bản hiện tại dùng tài khoản khách và admin; máy quét do admin khởi động.
+Cổng nhân viên dùng quyền theo bãi từ migration **017**. Xem [cách phân công và vận hành](docs/STAFF_GATE.md).
 Luồng đặt chỗ mới cần **005/006** sau 004. Đã áp dụng và xác minh hai bản này
 trên Cloud ngày 12/11/2026; không chạy lại ở project hiện tại. Xem
 [đặt trước, check-in trễ và hạn tự hủy](docs/BOOKING_FLOW.md).
@@ -29,15 +29,14 @@ số dư **lớn hơn 100.000đ**. Xem [hướng dẫn kiosk và cập nhật ba
 
 ## Chạy trên Windows
 
-`Run-SmartPark.cmd` mở Customer Web, Camera Web và Admin. Máy quét dùng ML Kit
-trên Android/iOS và Tesseract.js trên Web; chọn bãi, chọn cam vào/ra để tự quét. Lần đầu Web tải
+`Run-SmartPark.cmd` mở ứng dụng khách hàng, cổng nhân viên thủ công trên cổng 8082 và Admin. Bấm chụp để kiểm tra lượt gửi và tự xác định xe vào hay ra. Máy quét dùng ML Kit trên Android/iOS và Tesseract.js trên Web. Lần đầu Web tải
 runtime/model OCR. Launcher chuẩn bị SQLite WASM/worker cho Flutter Web.
 
 ```powershell
 flutter pub get
 dart run tools/prepare_web.dart
 flutter run -d chrome -t lib/main.dart
-flutter run -d chrome -t lib/main_kiosk.dart
+flutter run -d chrome -t lib/main_staff.dart
 ```
 
 Trên Android, hai flavor cài được cùng lúc:

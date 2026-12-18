@@ -1,5 +1,9 @@
 # Nạp dữ liệu mẫu SmartPark
 
+Nếu đã có bãi và chỉ cần đổi tên, chạy riêng [rename-parking-lots.sql](rename-parking-lots.sql)
+trong Supabase SQL Editor. Lệnh bỏ tiền tố `[DEMO] SmartPark ` và đuôi
+` — địa điểm mô phỏng` ở khu vực của các bãi đó. Không cần nạp lại dữ liệu mẫu.
+
 File cần chạy trên Supabase Cloud: **`supabase/seed-demo.sql`**.
 Đây là dữ liệu mô phỏng do người dùng chủ động nạp vào database, không phải
 mock/fallback trong ứng dụng. Không dùng số tiền này làm báo cáo kinh doanh thật.

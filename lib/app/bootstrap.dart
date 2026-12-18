@@ -4,14 +4,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/config/supabase_config.dart';
 import 'smartpark_app.dart';
 
-Future<void> bootstrap({bool staff = false}) async {
+Future<void> bootstrap({bool staff = false, bool kiosk = false}) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Supabase.initialize(
       url: SupabaseConfig.url,
       publishableKey: SupabaseConfig.publishableKey,
     );
-    runApp(ProviderScope(child: SmartParkApp(staff: staff)));
+    runApp(ProviderScope(child: SmartParkApp(staff: staff, kiosk: kiosk)));
   } catch (e) {
     runApp(
       MaterialApp(

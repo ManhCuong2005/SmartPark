@@ -11,17 +11,19 @@ class BookingHistoryData {
     ParkingSnapshot snapshot,
     String? userId, {
     DateTime? now,
+    bool activeOnly = false,
   }) {
     final lots = {for (final row in snapshot.rows('lots')) row['id']: row};
-    final slots = {for (final row in snapshot.rows('slots')) row['id']: row};
     final vehicles = {
       for (final row in snapshot.rows('vehicles')) row['id']: row,
     };
     final active = <HistoryBooking>[], ended = <HistoryBooking>[];
     final clock = now ?? DateTime.now();
-    for (final row in snapshot.rows('bookings')) {
+    for (final row
+        in (snapshot.data['bookings'] as List? ?? const []).cast<Map>()) {
       if (userId == null || row['customer_id'] != userId) continue;
       final status = row['status'];
+      if (activeOnly && status != 'parked' && status != 'confirmed') continue;
       if (![
         'confirmed',
         'parked',
@@ -51,7 +53,6 @@ class BookingHistoryData {
         id: row['id'] as String,
         status: status as String,
         lotName: lots[row['lot_id']]?['name'] as String? ?? 'Bãi đỗ',
-        slotCode: slots[row['slot_id']]?['code'] as String? ?? '',
         plate: row['plate'] as String? ?? '',
         motorcycle:
             (row['vehicle_kind'] ?? vehicles[row['vehicle_id']]?['kind']) ==
@@ -80,7 +81,6 @@ class HistoryBooking {
     required this.id,
     required this.status,
     required this.lotName,
-    required this.slotCode,
     required this.plate,
     required this.motorcycle,
     required this.startsAt,
@@ -91,7 +91,7 @@ class HistoryBooking {
     this.checkedInAt,
     this.checkedOutAt,
   });
-  final String id, status, lotName, slotCode, plate;
+  final String id, status, lotName, plate;
   final bool motorcycle, prepaid;
   final DateTime startsAt, endsAt, sortTime;
   final DateTime? checkedInAt, checkedOutAt;

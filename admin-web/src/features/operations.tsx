@@ -1,5 +1,5 @@
 import { vehicleKindLabel } from "../data/models";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Asset,
@@ -29,40 +29,60 @@ export function BookingsPage() {
   const [busy, setBusy] = useState(false);
 
   const q = query.toLocaleLowerCase("vi").trim();
-  const rows = data.bookings.filter((b) => {
-    const matchQ =
-      !q ||
-      `${b.id} ${b.customer} ${b.plate} ${b.slotCode}`
-        .toLocaleLowerCase("vi")
-        .includes(q);
-    const matchStatus = !status || b.status === status;
-    const matchLot = !lotFilter || b.lotId === lotFilter;
-    const matchDate = !date || b.date === date;
-    return matchQ && matchStatus && matchLot && matchDate;
-  });
+  const rows = useMemo(
+    () =>
+      data.bookings.filter((b) => {
+        const matchQ =
+          !q ||
+          `${b.id} ${b.customer} ${b.plate} ${b.slotCode}`
+            .toLocaleLowerCase("vi")
+            .includes(q);
+        const matchStatus = !status || b.status === status;
+        const matchLot = !lotFilter || b.lotId === lotFilter;
+        const matchDate = !date || b.date === date;
+        return matchQ && matchStatus && matchLot && matchDate;
+      }),
+    [data.bookings, q, status, lotFilter, date],
+  );
 
   const pageSize = 6;
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const pageRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  const confirmedCount = data.bookings.filter(
-    (b) => b.status === "Đã xác nhận",
-  ).length;
-  const parkedCount = data.bookings.filter(
-    (b) => b.status === "Đang sử dụng",
-  ).length;
-  const completedCount = data.bookings.filter(
-    (b) => b.status === "Hoàn thành",
-  ).length;
-  const totalCollected = data.bookings.reduce((s, b) => s + b.amount, 0);
+  const {
+    confirmedCount,
+    parkedCount,
+    completedCount,
+    totalCollected,
+    paidCount,
+  } = useMemo(() => {
+    const confirmedCount = data.bookings.filter(
+      (b) => b.status === "Đã xác nhận",
+    ).length;
+    const parkedCount = data.bookings.filter(
+      (b) => b.status === "Đang sử dụng",
+    ).length;
+    const completedCount = data.bookings.filter(
+      (b) => b.status === "Hoàn thành",
+    ).length;
+    const totalCollected = data.bookings.reduce((s, b) => s + b.amount, 0);
+    const paidCount = data.bookings.filter((b) => b.amount > 0).length;
+    return {
+      confirmedCount,
+      parkedCount,
+      completedCount,
+      totalCollected,
+      paidCount,
+    };
+  }, [data.bookings]);
   const hasFilters = Boolean(query || status || lotFilter || date);
 
   return (
     <>
       <PageHeading
         title="Quản lý đặt chỗ"
-        subtitle="Theo dõi vé khách hàng đặt trước, trạng thái xe vào/ra và phương tiện theo thời gian thực."
+        subtitle="Tra cứu vé và theo dõi xe vào, ra."
         action={
           <Button
             secondary
@@ -121,7 +141,7 @@ export function BookingsPage() {
         <Metric
           label="Giá trị vé đã chốt"
           value={money(totalCollected)}
-          detail={`Tổng hợp trên ${data.bookings.filter((b) => b.amount > 0).length} vé`}
+          detail={`Tổng hợp trên ${paidCount} vé`}
           icon="IconClock"
           tone="purple"
         />

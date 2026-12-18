@@ -67,9 +67,7 @@ export function UiIcon({
         <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
       </>
     ),
-    moon: (
-      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
-    ),
+    moon: <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />,
     refresh: (
       <>
         <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
@@ -334,8 +332,8 @@ export function Pagination({
         >
           ‹
         </button>
-        {Array.from({ length: pages }, (_, i) => i + 1)
-          .filter((p) => p === 1 || p === pages || Math.abs(p - page) <= 1)
+        {[...new Set([1, page - 1, page, page + 1, pages])]
+          .filter((p) => p >= 1 && p <= pages)
           .map((p) => (
             <button
               type="button"

@@ -24,6 +24,7 @@ class _Repository extends TestRepository {
       'action': payload['direction'] == 'entry' ? 'entered' : 'exited',
       'booking': {
         ...fixture().rows('bookings').single,
+        'vehicle_kind': 'car',
         'status': payload['direction'] == 'entry' ? 'parked' : 'completed',
       },
     };

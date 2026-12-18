@@ -4,21 +4,18 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/map_config.dart';
-import '../../../domain/location_service.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
 import 'map_load_state.dart';
-import 'parking_screens.dart' show ParkingCard;
+import 'parking_screens.dart' show startParkingBooking;
 
 class ParkingMapScreen extends StatefulWidget {
   const ParkingMapScreen({
     super.key,
     required this.repository,
-    required this.locationService,
     required this.tileProviderFactory,
   });
   final ParkController repository;
-  final LocationService locationService;
   final TileProvider Function() tileProviderFactory;
   @override
   State<ParkingMapScreen> createState() => _ParkingMapScreenState();
@@ -30,10 +27,9 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   final _resetTiles = StreamController<void>.broadcast();
   late final TileLayer _baseLayer;
   late final List<ParkingLot> _initialLots;
-  bool _mapReady = false, _didFitLots = false, _locating = false;
+  bool _mapReady = false, _didFitLots = false;
   bool _reportScheduled = false, _tileSucceeded = false, _tileFailed = false;
-  LatLng? _position;
-  String? _locationError;
+  String? _previewId;
 
   List<ParkingLot> get _lots =>
       widget.repository.lots
@@ -79,6 +75,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     super.didUpdateWidget(oldWidget);
     final lots = _lots;
     if (lots.isEmpty) _didFitLots = false;
+    if (!lots.any((lot) => lot.id == _previewId)) _previewId = null;
     // Data can arrive after the first frame. Initial camera settings alone do
     // not move an already-created map.
     if (!_didFitLots && lots.isNotEmpty) {
@@ -138,32 +135,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     }
   }
 
-  Future<void> _locate() async {
-    if (_locating) return;
-    setState(() {
-      _locating = true;
-      _locationError = null;
-    });
-    try {
-      final fix = await widget.locationService.currentPosition();
-      if (!mounted) return;
-      if (!MapConfig.usableCoordinates(fix.latitude, fix.longitude)) {
-        throw const ParkFailure('Vị trí nhận được không hợp lệ. Hãy thử lại.');
-      }
-      setState(() => _position = LatLng(fix.latitude, fix.longitude));
-      if (_mapReady) map.move(_position!, 15);
-    } catch (e) {
-      if (!mounted) return;
-      setState(
-        () =>
-            _locationError =
-                e is ParkFailure
-                    ? e.message
-                    : 'Không lấy được vị trí. Bạn vẫn có thể chọn bãi trên bản đồ.',
-      );
-    } finally {
-      if (mounted) setState(() => _locating = false);
-    }
+  void _dismiss() {
+    if (_previewId != null) setState(() => _previewId = null);
   }
 
   @override
@@ -177,201 +150,239 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   @override
   Widget build(BuildContext context) {
     final lots = _lots;
-    final selected = widget.repository.lot;
+    final selected = lots.where((lot) => lot.id == _previewId).firstOrNull;
     final first = _initialLots.firstOrNull;
     final colors = Theme.of(context).colorScheme;
-    return ParkPage(
-      bottom: const ParkBottomNav(active: 1),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const PageHeading('Bản đồ bãi đỗ', back: false),
-          SizedBox(
-            height: 380,
-            child: RepaintBoundary(
-              child: Stack(
-                children: [
-                  FlutterMap(
-                    mapController: map,
-                    options: MapOptions(
-                      initialCenter:
-                          first == null
-                              ? const LatLng(16.0612, 108.2215)
-                              : LatLng(first.latitude!, first.longitude!),
-                      initialZoom: 13,
-                      initialCameraFit:
-                          _initialLots.length > 1
-                              ? _cameraFit(_initialLots)
-                              : null,
-                      minZoom: 3,
-                      maxZoom: 18,
-                      backgroundColor: colors.surfaceContainerHighest,
-                      interactionOptions: const InteractionOptions(
-                        flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-                      ),
-                      onMapReady: () => _mapReady = true,
-                    ),
-                    children: [
-                      _baseLayer,
-                      MarkerLayer(
-                        markers: [
-                          for (final lot in lots)
-                            Marker(
-                              point: LatLng(lot.latitude!, lot.longitude!),
-                              width: 120,
-                              height: 44,
-                              child: Semantics(
-                                button: true,
-                                label:
-                                    'Chọn bãi ${lot.name}, ${lot.spaces} chỗ trống',
-                                child: FilledButton(
-                                  key: ValueKey('map-lot-${lot.id}'),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor:
-                                        selected.id == lot.id
-                                            ? colors.primary
-                                            : colors.surface,
-                                    foregroundColor:
-                                        selected.id == lot.id
-                                            ? colors.onPrimary
-                                            : colors.onSurface,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                  ),
-                                  onPressed:
-                                      () => widget.repository.update(
-                                        () => widget.repository.lot = lot,
-                                      ),
-                                  child: Text(
-                                    lot.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 10),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          if (_position != null)
-                            Marker(
-                              point: _position!,
-                              width: 28,
-                              height: 28,
-                              child: const Icon(
-                                Icons.my_location,
-                                color: ParkColors.blue,
-                                semanticLabel: 'Vị trí hiện tại của bạn',
-                              ),
-                            ),
-                        ],
-                      ),
-                      const _MapAttribution(),
-                    ],
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Material(
-                      color: colors.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Column(
-                        children: [
-                          IconButton(
-                            tooltip: 'Hiện tất cả bãi',
-                            onPressed: _fitLots,
-                            icon: const Icon(Icons.fit_screen),
-                          ),
-                          IconButton(
-                            tooltip: 'Phóng to',
-                            onPressed: () => _zoom(1),
-                            icon: const Icon(Icons.add),
-                          ),
-                          IconButton(
-                            tooltip: 'Thu nhỏ',
-                            onPressed: () => _zoom(-1),
-                            icon: const Icon(Icons.remove),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    right: 64,
-                    child: ListenableBuilder(
-                      listenable: _load,
-                      builder:
-                          (context, _) => _MapStatus(
-                            status: _load.status,
-                            onRetry: _retryTiles,
-                          ),
-                    ),
-                  ),
-                ],
-              ),
+    return Scaffold(
+      bottomNavigationBar: const SafeArea(
+        top: false,
+        child: ParkBottomNav(active: 1),
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: FlutterMap(
+          mapController: map,
+          options: MapOptions(
+            initialCenter:
+                first == null
+                    ? const LatLng(16.0612, 108.2215)
+                    : LatLng(first.latitude!, first.longitude!),
+            initialZoom: 13,
+            initialCameraFit:
+                _initialLots.length > 1 ? _cameraFit(_initialLots) : null,
+            minZoom: 3,
+            maxZoom: 18,
+            backgroundColor: colors.surfaceContainerHighest,
+            interactionOptions: const InteractionOptions(
+              flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
             ),
+            onMapReady: () => _mapReady = true,
+            onTap: (_, __) => _dismiss(),
           ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    TextButton.icon(
-                      onPressed: _locating ? null : _locate,
-                      icon:
-                          _locating
-                              ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                              : const Icon(Icons.my_location, size: 18),
-                      label: const Text('Vị trí của tôi'),
-                    ),
-                    TextButton(
+          children: [
+            _baseLayer,
+            MarkerLayer(
+              markers: [
+                for (final lot in lots)
+                  Marker(
+                    point: LatLng(lot.latitude!, lot.longitude!),
+                    alignment: Alignment.topCenter,
+                    width: 44,
+                    height: 44,
+                    child: IconButton(
+                      key: ValueKey('map-lot-${lot.id}'),
+                      isSelected: selected == lot,
+                      iconSize: 44,
+                      padding: EdgeInsets.zero,
                       onPressed:
-                          () => Navigator.pushReplacementNamed(
-                            context,
-                            '/parking/list',
-                          ),
-                      child: const Text('Danh sách'),
+                          () => setState(() {
+                            _previewId = selected == lot ? null : lot.id;
+                          }),
+                      icon: Semantics(
+                        label: 'Chọn bãi ${lot.name}, ${lot.spaces} chỗ trống',
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            const Icon(
+                              Icons.location_on,
+                              size: 44,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black38,
+                                  blurRadius: 5,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            Icon(
+                              Icons.location_on,
+                              size: 38,
+                              color:
+                                  selected == lot
+                                      ? ParkColors.navy
+                                      : ParkColors.blue,
+                            ),
+                            const Positioned(
+                              top: 8,
+                              child: CircleAvatar(
+                                radius: 10,
+                                backgroundColor: Colors.white,
+                                child: Icon(
+                                  Icons.local_parking_rounded,
+                                  size: 15,
+                                  color: ParkColors.navy,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const _MapAttribution(),
+            Positioned(
+              top: 36,
+              right: 10,
+              child: Material(
+                elevation: 2,
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Hiện tất cả bãi',
+                      onPressed: _fitLots,
+                      icon: const Icon(Icons.fit_screen),
+                    ),
+                    IconButton(
+                      tooltip: 'Phóng to',
+                      onPressed: () => _zoom(1),
+                      icon: const Icon(Icons.add),
+                    ),
+                    IconButton(
+                      tooltip: 'Thu nhỏ',
+                      onPressed: () => _zoom(-1),
+                      icon: const Icon(Icons.remove),
                     ),
                   ],
                 ),
-                if (_locationError != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(_locationError!),
-                  ),
-                Text(
-                  '${lots.length} bãi có vị trí trên bản đồ',
-                  style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Positioned(
+              top: 36,
+              left: 8,
+              right: 66,
+              child: ListenableBuilder(
+                listenable: _load,
+                builder:
+                    (context, _) =>
+                        _MapStatus(status: _load.status, onRetry: _retryTiles),
+              ),
+            ),
+            if (selected != null)
+              _LotPreview(
+                lot: selected,
+                onClose: _dismiss,
+                onBook: () {
+                  final repository = widget.repository;
+                  repository.update(() => repository.lot = selected);
+                  startParkingBooking(context, repository);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LotPreview extends StatelessWidget {
+  const _LotPreview({
+    required this.lot,
+    required this.onClose,
+    required this.onBook,
+  });
+  final ParkingLot lot;
+  final VoidCallback onClose, onBook;
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    final point = camera.latLngToScreenOffset(
+      LatLng(lot.latitude!, lot.longitude!),
+    );
+    final size = camera.nonRotatedSize;
+    if (!size.contains(point) || size.width < 32) {
+      return const SizedBox.shrink();
+    }
+    final width = (size.width - 24).clamp(0.0, 284.0);
+    final above = point.dy > size.height / 2 + 36;
+    final space = above ? point.dy - 80 : size.height - point.dy - 18;
+    final colors = Theme.of(context).colorScheme;
+    return Positioned(
+      left: (point.dx - width / 2).clamp(12.0, size.width - width - 12),
+      width: width,
+      bottom: above ? size.height - point.dy + 46 : null,
+      top: above ? null : point.dy + 6,
+      child: Material(
+        elevation: 6,
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: space.clamp(0.0, size.height)),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Txt(lot.name, size: 17, weight: FontWeight.w700),
+                    ),
+                    IconButton(
+                      tooltip: 'Đóng thông tin bãi',
+                      onPressed: onClose,
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                if (selected.id.isNotEmpty)
-                  ParkingCard(
-                    lot: selected,
-                    onTap:
-                        () => Navigator.pushNamed(context, '/parking/detail'),
-                  ),
-                if (lots.isEmpty)
-                  const Text(
-                    'Chưa có bãi với tọa độ hợp lệ. Bạn vẫn có thể xem bản đồ; chủ bãi cần bổ sung vị trí bãi.',
-                  ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Bản đồ cần kết nối mạng để tải vùng chưa xem. Danh sách bãi đã lưu vẫn xem được khi ngoại tuyến.',
+                Txt(lot.area, size: 13, color: ParkColors.muted),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    Txt('Ô tô ${money(lot.hourlyRate)}/h', size: 13),
+                    Txt('Xe máy ${money(lot.motorcycleRate)}/h', size: 13),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Txt(
+                        '${lot.spaces} chỗ trống',
+                        color: lot.spaces > 0 ? ParkColors.green : colors.error,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton(
+                      onPressed: onBook,
+                      child: const Text('Đặt chỗ'),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -381,34 +392,31 @@ class _MapAttribution extends StatelessWidget {
   const _MapAttribution();
   @override
   Widget build(BuildContext context) => Align(
-    alignment: Alignment.bottomRight,
+    alignment: Alignment.topLeft,
     child: Material(
       color: Theme.of(context).colorScheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            InkWell(
-              onTap:
-                  () => launchUrl(
-                    Uri.parse('https://www.openstreetmap.org/copyright'),
-                  ),
-              child: const Text(
-                '© OpenStreetMap contributors',
-                style: TextStyle(fontSize: 10),
-              ),
+      borderRadius: const BorderRadius.only(bottomRight: Radius.circular(10)),
+      textStyle: Theme.of(context).textTheme.bodySmall!.copyWith(fontSize: 11),
+      child: Wrap(
+        children: [
+          InkWell(
+            onTap:
+                () => launchUrl(
+                  Uri.parse('https://www.openstreetmap.org/copyright'),
+                ),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              child: Text('© OpenStreetMap'),
             ),
-            InkWell(
-              onTap: () => launchUrl(Uri.parse(MapConfig.attributionUrl)),
-              child: const Text(
-                MapConfig.attribution,
-                style: TextStyle(fontSize: 10),
-              ),
+          ),
+          InkWell(
+            onTap: () => launchUrl(Uri.parse(MapConfig.attributionUrl)),
+            child: const Padding(
+              padding: EdgeInsets.only(top: 5, bottom: 5, right: 8),
+              child: Text(MapConfig.attribution),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     ),
   );

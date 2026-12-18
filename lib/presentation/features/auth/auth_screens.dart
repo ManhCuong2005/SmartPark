@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../park_controller.dart';
+import '../../../shared/widgets/parking_banner.dart';
 import '../../../shared/widgets/park_widgets.dart';
 
 class SplashScreen extends StatelessWidget {
@@ -330,24 +331,33 @@ class _AuthScreenState extends State<AuthScreen> {
         },
         decoration: InputDecoration(
           hintText: placeholder,
-          prefixIcon: Padding(
-            padding: const EdgeInsets.all(16),
-            child: FigmaAsset(
+          prefixIcon:
               widget.staff
-                  ? '27:7'
-                  : widget.register
-                  ? '13:96'
-                  : '13:61',
-              icon,
-              size: 20,
-            ),
-          ),
+                  ? Icon(
+                    password
+                        ? Icons.lock_outline_rounded
+                        : Icons.mail_outline_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                  )
+                  : Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: FigmaAsset(
+                      widget.register ? '13:96' : '13:61',
+                      icon,
+                      size: 20,
+                    ),
+                  ),
           suffixIcon:
-              password && !widget.register && !widget.staff
+              password && !widget.register
                   ? IconButton(
                     tooltip: obscure ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
                     onPressed: () => setState(() => obscure = !obscure),
-                    icon: const FigmaAsset('13:61', 'IconEye', size: 18),
+                    icon: Icon(
+                      obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 20,
+                    ),
                   )
                   : null,
         ),
@@ -393,64 +403,27 @@ class _AuthScreenState extends State<AuthScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (staff)
-              Container(
-                height: 281,
-                width: double.infinity,
-                color: ParkColors.navy,
-                child: Stack(
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 24, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Positioned(
-                      right: -51,
-                      top: -51,
-                      child: FigmaAsset('27:7', 'HeroGlow', size: 194),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.local_parking_rounded,
+                          color: ParkColors.blue,
+                          size: 30,
+                        ),
+                        SizedBox(width: 6),
+                        Txt('SmartPark', size: 21, weight: FontWeight.w700),
+                      ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(26, 50, 26, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 60,
-                                height: 60,
-                                decoration: BoxDecoration(
-                                  color: ParkColors.blue,
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                child: const Center(
-                                  child: FigmaAsset(
-                                    '27:7',
-                                    'IconCar',
-                                    size: 32,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 15),
-                              const Txt(
-                                'SMARTPARK / CAMERA',
-                                size: 12,
-                                color: Color(0xFFBDD0EB),
-                                weight: FontWeight.w600,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 28),
-                          const Txt(
-                            'Quản lý ra vào\nnhanh và chính xác.',
-                            size: 27,
-                            color: Colors.white,
-                            weight: FontWeight.w700,
-                            height: 1.22,
-                          ),
-                          const SizedBox(height: 17),
-                          const Txt(
-                            'Máy quét tự động dành cho quản trị bãi.',
-                            size: 13,
-                            color: Color(0xFFB3C6DE),
-                          ),
-                        ],
-                      ),
+                    SizedBox(height: 20),
+                    ParkingBanner(
+                      label: 'Cổng nhân viên',
+                      title: 'Kiểm soát\nxe ra vào',
+                      icon: Icons.badge_outlined,
                     ),
                   ],
                 ),
@@ -499,7 +472,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 children: [
                   Txt(
                     staff
-                        ? 'Khởi động máy quét'
+                        ? 'Đăng nhập nhân viên'
                         : reg
                         ? 'Tạo tài khoản\nSmartPark'
                         : 'Chào mừng\ntrở lại 👋',
@@ -510,7 +483,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   const SizedBox(height: 12),
                   Txt(
                     staff
-                        ? 'Sử dụng tài khoản quản trị viên của bãi.'
+                        ? 'Dùng tài khoản được phân công tại bãi đỗ.'
                         : reg
                         ? 'Thêm một bước tới trải nghiệm đỗ xe dễ dàng.'
                         : 'Đăng nhập để tiếp tục với SmartPark.',
@@ -531,11 +504,11 @@ class _AuthScreenState extends State<AuthScreen> {
                   ],
                   field(
                     staff
-                        ? 'Email quản trị viên'
+                        ? 'Email nhân viên'
                         : reg
                         ? 'Email'
                         : 'Địa chỉ email',
-                    staff ? 'admin@smartpark.vn' : 'email@example.com',
+                    'email@example.com',
                     'IconMail',
                     _email,
                     type: TextInputType.emailAddress,
@@ -558,7 +531,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     _password,
                     password: true,
                   ),
-                  if (!reg && !staff)
+                  if (!reg)
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
@@ -596,19 +569,12 @@ class _AuthScreenState extends State<AuthScreen> {
                       ],
                     ),
                   ],
-                  if (staff) ...[
-                    const SizedBox(height: 35),
-                    const Pill(
-                      '●  Chế độ bảo mật',
-                      color: ParkColors.paleGreen,
-                    ),
-                  ],
                   SizedBox(
                     height:
                         reg
                             ? 16
                             : staff
-                            ? 34
+                            ? 8
                             : 25,
                   ),
                   ParkButton(

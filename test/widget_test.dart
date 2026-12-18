@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smartpark/app/smartpark_app.dart';
 import 'package:smartpark/app/providers.dart';
 import 'package:smartpark/presentation/park_controller.dart';
+import 'package:smartpark/presentation/features/parking/parking_screens.dart';
 import 'support/test_repository.dart';
 
 Future<void> mount(
@@ -58,6 +59,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Vui lòng nhập Địa chỉ email'), findsOneWidget);
   });
+  testWidgets('home only opens the current customer’s active ticket', (
+    tester,
+  ) async {
+    await mount(tester, '/home', brightness: Brightness.dark, width: 320);
+    final state = ProviderScope.containerOf(
+      tester.element(find.byType(HomeScreen)),
+    ).read(parkControllerProvider);
+    final booking = state.bookings.single;
+    state.update(() {
+      state.selectedBookingId = null;
+      state.snapshot = ParkingSnapshot({
+        ...state.snapshot.data,
+        'bookings': [
+          {
+            ...booking,
+            'id': 'other',
+            'customer_id': 'other',
+            'status': 'parked',
+          },
+          {...booking, 'id': 'old', 'status': 'completed'},
+        ],
+      });
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Đang gửi xe'), findsNothing);
+    expect(find.textContaining('Đã đặt'), findsNothing);
+    state.update(
+      () =>
+          state.snapshot = ParkingSnapshot({
+            ...state.snapshot.data,
+            'bookings': [
+              booking,
+              {
+                ...booking,
+                'status': 'parked',
+                'id': 'active',
+                'checked_in_at': DateTime.now().toIso8601String(),
+              },
+            ],
+          }),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đang gửi xe · Test Parking'));
+    await tester.pumpAndSettle();
+    expect(state.selectedBookingId, 'active');
+    expect(find.text('Vé điện tử SmartPark'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('home shortcuts open text search and preserve lot selection', (
+    tester,
+  ) async {
+    await mount(tester, '/home');
+    expect(find.text('Mở bản đồ').hitTestable(), findsOneWidget);
+    expect(find.text('15.000đ/h'), findsOneWidget);
+    expect(find.text('5.000đ/h'), findsOneWidget);
+    await tester.tap(find.text('Tìm kiếm'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.tap(find.text('Trang chủ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test Parking').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Đặt chỗ đỗ xe'), findsOneWidget);
+  });
+
   testWidgets('active route reacts to Riverpod data updates and sign-out', (
     tester,
   ) async {
@@ -77,6 +144,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TextFormField), findsNWidgets(2));
   });
+  testWidgets(
+    'large lot lists build visible cards and refresh remaining spaces',
+    (tester) async {
+      await mount(tester, '/parking/list');
+      final state = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      ).read(parkControllerProvider);
+      final original = state.snapshot.rows('lots').first;
+      state.update(
+        () =>
+            state.snapshot = ParkingSnapshot({
+              ...state.snapshot.data,
+              'lots': [
+                for (var i = 0; i < 500; i++)
+                  {
+                    ...original,
+                    'id': 'lot$i',
+                    'owner_id': i == 499 ? state.userId : 'other',
+                    'name': 'Bãi $i',
+                  },
+              ],
+              'capacities': [
+                for (var i = 0; i < 500; i++) ...[
+                  {'lot_id': 'lot$i', 'remaining': 3},
+                  {'lot_id': 'lot$i', 'remaining': 4},
+                ],
+              ],
+            }),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(ParkingCard).evaluate().length,
+        inInclusiveRange(1, 15),
+      );
+      expect(state.staffLots.single.id, 'lot499');
+      expect(state.staffLots.single.spaces, 7);
+      expect(state.capacities, hasLength(2));
+      state.lots.clear();
+      expect(state.lots, hasLength(500));
+      await tester.enterText(find.byType(TextField), 'Bãi 499');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ParkingCard, 'Bãi 499'), findsOneWidget);
+      expect(find.text('7 chỗ trống'), findsOneWidget);
+      state.update(
+        () =>
+            state.snapshot = ParkingSnapshot({
+              ...state.snapshot.data,
+              'capacities': [],
+            }),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0 chỗ trống'), findsOneWidget);
+    },
+  );
   for (final width in [320.0, 390.0, 480.0]) {
     for (final route in [
       '/home',

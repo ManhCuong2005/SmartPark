@@ -4,15 +4,26 @@ import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:web/web.dart' as web;
 import '../domain/plate_scanning.dart';
+import 'plate_camera_image.dart';
 
 @JS('SmartParkOCR.prepare')
 external JSPromise<JSAny?> _prepare();
 @JS('SmartParkOCR.read')
-external JSPromise<JSString> _read(JSUint8Array bytes, JSBoolean mirrored);
+external JSPromise<JSString> _read(
+  JSUint8Array bytes,
+  JSBoolean mirrored,
+  web.HTMLCanvasElement canvas,
+);
+@JS('SmartParkOCR.readPreview')
+external JSPromise<JSString> _readPreview(
+  JSString label,
+  web.HTMLCanvasElement canvas,
+);
 @JS('SmartParkOCR.close')
 external JSPromise<JSAny?> _close();
 
 class LivePlateReader {
+  final _guide = web.HTMLCanvasElement();
   bool _prepared = false;
   Future<void> prepare() async {
     if (_prepared) return;
@@ -20,30 +31,54 @@ class LivePlateReader {
     _prepared = true;
   }
 
-  Future<List<PlateLine>?> readPhoto(
-    XFile file, {
-    bool mirrored = false,
-  }) async {
-    late final Map result;
-    try {
-      final bytes = await file.readAsBytes();
-      result =
-          jsonDecode((await _read(bytes.toJS, mirrored.toJS).toDart).toDart)
-              as Map;
-    } finally {
-      if (file.path.startsWith('blob:')) web.URL.revokeObjectURL(file.path);
+  PlateCapture? capture(PlateLine bounds) {
+    final rect = plateRect(bounds, _guide.width, _guide.height);
+    if (rect.width < 3 || rect.height < 3) return null;
+    final rgba =
+        _guide.context2D
+            .getImageData(rect.left, rect.top, rect.width, rect.height)
+            .data
+            .toDart;
+    return samplePlate(rect.width, rect.height, (x, y) {
+      final i = (y * rect.width + x) * 4;
+      return (77 * rgba[i] + 150 * rgba[i + 1] + 29 * rgba[i + 2]) >> 8;
+    });
+  }
+
+  Future<({bool skipped, List<PlateLine>? lines})> readCamera(
+    CameraController camera,
+  ) async {
+    var raw =
+        (await _readPreview(camera.description.name.toJS, _guide).toDart)
+            .toDart;
+    if (raw == 'skip') return (skipped: true, lines: null);
+    if (raw.isEmpty) {
+      final file = await camera.takePicture();
+      try {
+        final bytes = await file.readAsBytes();
+        final mirrored =
+            camera.description.lensDirection != CameraLensDirection.back;
+        raw = (await _read(bytes.toJS, mirrored.toJS, _guide).toDart).toDart;
+      } finally {
+        if (file.path.startsWith('blob:')) web.URL.revokeObjectURL(file.path);
+      }
     }
-    if (result['usable'] != true) return null;
-    return [
-      for (final row in result['lines'] as List)
-        PlateLine(
-          row['text'] as String,
-          (row['left'] as num).toDouble(),
-          (row['top'] as num).toDouble(),
-          (row['right'] as num).toDouble(),
-          (row['bottom'] as num).toDouble(),
-        ),
-    ];
+    final result = jsonDecode(raw) as Map;
+    if (result['usable'] != true) return (skipped: false, lines: null);
+    return (
+      skipped: false,
+      lines: [
+        for (final row in result['lines'] as List)
+          PlateLine(
+            row['text'] as String,
+            (row['left'] as num).toDouble(),
+            (row['top'] as num).toDouble(),
+            (row['right'] as num).toDouble(),
+            (row['bottom'] as num).toDouble(),
+            uprightHeight: (row['characterHeight'] as num?)?.toDouble(),
+          ),
+      ],
+    );
   }
 
   Future<List<PlateLine>?> read(

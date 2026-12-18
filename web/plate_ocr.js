@@ -37,7 +37,7 @@
     users++;
     try { await ensureReady(); } catch (error) { users--; throw error; }
   }
-  function plateRegions(source) {
+  function inspectGuide(source) {
     const probe = document.createElement('canvas');
     probe.width = Math.min(640, source.width);
     probe.height = Math.round(source.height * probe.width / source.width);
@@ -45,11 +45,24 @@
     ctx.drawImage(source, 0, 0, probe.width, probe.height);
     const {data} = ctx.getImageData(0, 0, probe.width, probe.height);
     const width = probe.width, height = probe.height;
+    let sum = 0, squares = 0, n = 0;
+    for (let i = 0; i < data.length; i += 28) {
+      const gray = .299 * data[i] + .587 * data[i + 1] + .114 * data[i + 2];
+      sum += gray;
+      squares += gray * gray;
+      n++;
+    }
+    const mean = sum / n;
+    const variance = squares / n - mean * mean;
+    if (!n || mean < 18 || variance < 8) return null;
+    // In shade a white plate can fall below the daytime brightness threshold.
+    // Keep the plate brighter than its surroundings, even on a dark vehicle.
+    const threshold = Math.min(155, Math.max(85, mean + Math.max(32, Math.sqrt(variance))));
     const mask = new Uint8Array(width * height);
     for (let i = 0; i < mask.length; i++) {
       const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
       // White and yellow plates. Dark lettering becomes holes in a bright region.
-      mask[i] = (.299 * r + .587 * g + .114 * b > 155 &&
+      mask[i] = (.299 * r + .587 * g + .114 * b > threshold &&
         (Math.max(r, g, b) - Math.min(r, g, b) < 95 || (r > 150 && g > 130 && b < g))) ? 1 : 0;
     }
     const queue = new Int32Array(mask.length), regions = [];
@@ -61,23 +74,52 @@
         const index = queue[head++], x = index % width, y = Math.floor(index / width);
         left = Math.min(left, x); right = Math.max(right, x);
         top = Math.min(top, y); bottom = Math.max(bottom, y);
-        for (const next of [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1,
-          y > 0 ? index - width : -1, y + 1 < height ? index + width : -1]) {
-          if (next >= 0 && mask[next]) { mask[next] = 0; queue[tail++] = next; }
-        }
+        // Avoid allocating a neighbor array per bright pixel on the UI thread.
+        if (x > 0 && mask[index - 1]) { mask[index - 1] = 0; queue[tail++] = index - 1; }
+        if (x + 1 < width && mask[index + 1]) { mask[index + 1] = 0; queue[tail++] = index + 1; }
+        if (y > 0 && mask[index - width]) { mask[index - width] = 0; queue[tail++] = index - width; }
+        if (y + 1 < height && mask[index + width]) { mask[index + width] = 0; queue[tail++] = index + width; }
       }
       const regionWidth = right - left + 1, regionHeight = bottom - top + 1;
       const ratio = regionWidth / regionHeight, fill = tail / (regionWidth * regionHeight);
       if (regionWidth < width * .17 || regionHeight < height * .08 ||
           ratio < 1.05 || ratio > 7 || fill < .35 ||
           (regionWidth > width * .96 && regionHeight > height * .96)) continue;
+      const slope = plateSlope(queue, tail, width, left, regionWidth, regionHeight);
       const padX = -regionWidth * .01, padY = -regionHeight * .01;
       regions.push({left: Math.max(0, (left - padX) / width), top: Math.max(0, (top - padY) / height),
         right: Math.min(1, (right + 1 + padX) / width), bottom: Math.min(1, (bottom + 1 + padY) / height),
-        area: regionWidth * regionHeight});
+        slope, gain: 155 / threshold, area: regionWidth * regionHeight});
     }
     // shortcut: bright-region proposals need calibration for plates merged into a bright car body; OCR falls back to the guide.
     return regions.sort((a, b) => b.area - a.area).slice(0, 4);
+  }
+
+  // Fit both horizontal edges to the middle half of a bright component.
+  // A sloping bumper or a reflection rarely has two parallel, straight edges.
+  function plateSlope(queue, count, stride, left, width, height) {
+    const start = left + Math.floor(width * .25), n = Math.floor(width * .5);
+    if (n < 24) return 0;
+    const top = new Int32Array(n).fill(0x7fffffff);
+    const bottom = new Int32Array(n).fill(-1);
+    for (let i = 0; i < count; i++) {
+      const x = queue[i] % stride - start;
+      if (x < 0 || x >= n) continue;
+      const y = Math.floor(queue[i] / stride);
+      top[x] = Math.min(top[x], y);
+      bottom[x] = Math.max(bottom[x], y);
+    }
+    const mid = (n - 1) / 2, variance = n * (n * n - 1) / 12;
+    let a = 0, b = 0;
+    for (let x = 0; x < n; x++) {
+      if (bottom[x] < 0) return 0;
+      a += (x - mid) * top[x];
+      b += (x - mid) * bottom[x];
+    }
+    const slope = (a + b) / (2 * variance);
+    if (Math.abs(a - b) / variance > .035 || Math.abs(slope) < .04 ||
+        Math.abs(slope) > .32 || Math.abs(slope) * width > height * .65) return 0;
+    return slope;
   }
 
   function binarize(canvas) {
@@ -113,11 +155,20 @@
       for (const line of paragraph.lines ?? []) {
         if (line.confidence < 70) continue;
         const b = line.bbox;
+        const cx = region.width / 2, cy = region.height / 2;
+        const dx = (b.x0 + b.x1) / 2 - cx, dy = (b.y0 + b.y1) / 2 - cy;
+        const x = cx + dx * region.cos - dy * region.sin;
+        const y = cy + dy * region.cos + dx * region.sin;
+        const w = ((b.x1 - b.x0) * region.cos + (b.y1 - b.y0) * Math.abs(region.sin)) / 2;
+        const h = ((b.y1 - b.y0) * region.cos + (b.x1 - b.x0) * Math.abs(region.sin)) / 2;
+        const xScale = (region.right - region.left) * .8 / region.width;
+        const yScale = (region.bottom - region.top) * .5 / region.height;
         lines.push({text: line.text,
-          left: .1 + (region.left + b.x0 / region.width * (region.right - region.left)) * .8,
-          top: .25 + (region.top + b.y0 / region.height * (region.bottom - region.top)) * .5,
-          right: .1 + (region.left + b.x1 / region.width * (region.right - region.left)) * .8,
-          bottom: .25 + (region.top + b.y1 / region.height * (region.bottom - region.top)) * .5});
+          characterHeight: (b.y1 - b.y0) * yScale,
+          left: .1 + region.left * .8 + (x - w) * xScale,
+          top: .25 + region.top * .5 + (y - h) * yScale,
+          right: .1 + region.left * .8 + (x + w) * xScale,
+          bottom: .25 + region.top * .5 + (y + h) * yScale});
       }
     }
     return lines;
@@ -137,11 +188,25 @@
     canvas.width = contentWidth + border * 2; canvas.height = contentHeight + border * 2;
     const ctx = canvas.getContext('2d', {willReadFrequently: true});
     ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const angle = Math.atan(region.slope ?? 0);
+    const sin = Math.sin(angle), cos = Math.cos(angle);
+    if (angle) {
+      // Recover the upright width and height from the tilted bounding box.
+      const w = (contentWidth * cos - contentHeight * Math.abs(sin)) / Math.cos(2 * angle);
+      const h = (contentHeight * cos - contentWidth * Math.abs(sin)) / Math.cos(2 * angle);
+      ctx.beginPath();
+      ctx.rect((canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+      ctx.clip();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate(-angle);
+      ctx.translate(-canvas.width / 2, -canvas.height / 2);
+    }
+    if (region.gain > 1) ctx.filter = 'brightness(' + region.gain + ')';
     ctx.drawImage(source, source.width * region.left, source.height * region.top,
       sourceWidth, sourceHeight, border, border, contentWidth, contentHeight);
     const padX = border / contentWidth * (region.right - region.left);
     const padY = border / contentHeight * (region.bottom - region.top);
-    const coordinates = {left: region.left - padX, top: region.top - padY,
+    const coordinates = {sin, cos, left: region.left - padX, top: region.top - padY,
       right: region.right + padX, bottom: region.bottom + padY, width: canvas.width, height: canvas.height};
     await worker.setParameters({tessedit_pageseg_mode: '6'});
     let {data} = await worker.recognize(canvas, {}, {blocks: true});
@@ -156,37 +221,52 @@
     return textLines(data, coordinates);
   }
 
-  async function read(bytes, mirrored = false) {
+  // camera_web mirrors its preview with CSS. drawImage(video) already returns
+  // the original pixels. Fall back to the controller JPEG if binding is unclear.
+  const lastFrames = new WeakMap();
+  async function readPreview(label, canvas) {
+    if (!label) return '';
+    const videos = [...document.querySelectorAll('flt-platform-view video')].filter(video => {
+      const tracks = video.srcObject?.getVideoTracks?.();
+      return tracks?.length === 1 && tracks[0].readyState === 'live' && tracks[0].label === label;
+    });
+    if (videos.length !== 1) return '';
+    const video = videos[0];
+    if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return 'skip';
+    const quality = video.getVideoPlaybackQuality?.();
+    const count = quality && quality.totalVideoFrames - quality.droppedVideoFrames;
+    if (count > 0 && lastFrames.get(video) === count) return 'skip';
+    lastFrames.set(video, count);
+    return readSource(video, video.videoWidth, video.videoHeight, false, canvas);
+  }
+
+  async function read(bytes, mirrored = false, canvas = document.createElement('canvas')) {
     await ensureReady();
     const bitmap = await createImageBitmap(new Blob([bytes]));
     try {
-      const canvas = document.createElement('canvas');
-      const cropWidth = bitmap.width * .8, cropHeight = bitmap.height * .5;
+      return await readSource(bitmap, bitmap.width, bitmap.height, mirrored, canvas);
+    } finally { bitmap.close(); }
+  }
+
+  async function readSource(source, width, height, mirrored, canvas) {
+      const cropWidth = width * .8, cropHeight = height * .5;
       const scale = Math.min(1, 1600 / cropWidth);
-      canvas.width = Math.round(cropWidth * scale);
-      canvas.height = Math.round(cropHeight * scale);
+      if (canvas.width !== Math.round(cropWidth * scale)) canvas.width = Math.round(cropWidth * scale);
+      if (canvas.height !== Math.round(cropHeight * scale)) canvas.height = Math.round(cropHeight * scale);
       const ctx = canvas.getContext('2d', {willReadFrequently: true});
-      if (mirrored) { ctx.translate(canvas.width, 0); ctx.scale(-1, 1); }
-      ctx.drawImage(bitmap, bitmap.width * .1, bitmap.height * .25,
-        bitmap.width * .8, bitmap.height * .5, 0, 0, canvas.width, canvas.height);
-      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      let sum = 0, squares = 0, n = 0;
-      for (let i = 0; i < pixels.data.length; i += 64) {
-        const gray = .299 * pixels.data[i] + .587 * pixels.data[i + 1] + .114 * pixels.data[i + 2];
-        sum += gray; squares += gray * gray; n++;
-      }
-      const mean = sum / n;
-      if (!n || mean < 18 || squares / n - mean * mean < 8) {
+      ctx.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? canvas.width : 0, 0);
+      ctx.drawImage(source, width * .1, height * .25, cropWidth, cropHeight,
+        0, 0, canvas.width, canvas.height);
+      const regions = inspectGuide(canvas);
+      if (!regions) {
         return JSON.stringify({usable: false, lines: []});
       }
       const lines = [];
-      const regions = plateRegions(canvas);
       for (const region of regions) lines.push(...await readRegion(canvas, region));
       if (!hasPlateText(lines)) {
         lines.push(...await readRegion(canvas, {left: 0, top: 0, right: 1, bottom: 1}));
       }
       return JSON.stringify({usable: true, lines});
-    } finally { bitmap.close(); }
   }
   async function close() {
     users = Math.max(0, users - 1);
@@ -197,5 +277,5 @@
     ready = null;
     if (previous) await previous.terminate();
   }
-  globalThis.SmartParkOCR = {prepare, read, close};
+  globalThis.SmartParkOCR = {prepare, read, readPreview, close};
 })();

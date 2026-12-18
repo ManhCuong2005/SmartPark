@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Asset,
@@ -33,6 +33,15 @@ export function OverviewPage() {
   const paid = data.payments.filter((p) => localDate(p.paidAt) === date);
   const revenue = paid.reduce((n, p) => n + p.amount, 0);
 
+  const checkIns = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const booking of data.bookings) {
+      if (!booking.checkedIn) continue;
+      const day = localDate(booking.checkedIn);
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+    }
+    return counts;
+  }, [data.bookings]);
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(`${date}T12:00:00`);
     d.setDate(d.getDate() - 6 + i);
@@ -40,9 +49,7 @@ export function OverviewPage() {
   });
 
   const trafficPoints = days.map((d) => {
-    const count = data.bookings.filter(
-      (b) => b.checkedIn && localDate(b.checkedIn) === d,
-    ).length;
+    const count = checkIns.get(d) ?? 0;
     return {
       label: `${d.slice(8, 10)}/${d.slice(5, 7)}`,
       fullLabel: `Ngày ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`,
@@ -56,7 +63,7 @@ export function OverviewPage() {
     <>
       <PageHeading
         title="Tổng quan hệ thống"
-        subtitle="Theo dõi công suất, vé đặt chỗ và doanh thu đồng bộ từ Supabase Cloud."
+        subtitle="Sức chứa hiện tại và doanh thu theo ngày."
         action={
           <label className="date-filter">
             <Asset name="IconCalendar" />
@@ -72,7 +79,7 @@ export function OverviewPage() {
 
       <div className="metrics four">
         <Metric
-          label="Bãi đỗ đang hoạt động"
+          label="Bãi đang hoạt động"
           value={enabledLots.length}
           detail={`Trong tổng số ${data.lots.length} bãi quản lý`}
           icon="IconBuilding1"
@@ -87,16 +94,16 @@ export function OverviewPage() {
           positive={used > 0}
         />
         <Metric
-          label="Chỗ khả dụng hiện tại"
+          label="Chỗ còn trống"
           value={available}
           detail={`Tổng ${capacity} vị trí đang mở`}
           icon="IconMapPin"
           tone="blue"
         />
         <Metric
-          label="Doanh thu ngày đã chọn"
+          label="Doanh thu trong ngày"
           value={money(revenue)}
-          detail={`${paid.length} giao dịch tiền mặt đã xác nhận`}
+          detail={`${paid.length} giao dịch đã xác nhận`}
           icon="IconChart1"
           tone="green"
           positive={revenue > 0}
@@ -149,9 +156,6 @@ export function OverviewPage() {
         <div className="panel-heading">
           <div>
             <h2>Đặt chỗ gần đây</h2>
-            <p className="panel-sub">
-              Đồng bộ thời gian thực từ ứng dụng Khách hàng & Máy quét tự động
-            </p>
           </div>
           <Link to="/bookings">Xem tất cả →</Link>
         </div>

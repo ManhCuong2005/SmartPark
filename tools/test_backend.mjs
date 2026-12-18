@@ -138,7 +138,7 @@ try{
  run(binary('psql'),[url,'-X','-v','ON_ERROR_STOP=1','-c',`
   select public.test_assert(smartpark_private.wallet_balance('14000000-0000-0000-0000-000000000001')=0,'manual debit and checkout cannot overdraw the same wallet');`]);
  console.log('PASS concurrent manual debit versus automatic checkout: exactly one succeeds, balance stays nonnegative');
- for(const file of [...migrations.filter(f=>f>=directionalPolicy),'supabase/tests/directional_kiosk.sql']){
+ for(const file of [...migrations.filter(f=>f>=directionalPolicy),'supabase/tests/directional_kiosk.sql','supabase/tests/staff_gate.sql']){
   run(binary('psql'),[url,'-X','-v','ON_ERROR_STOP=1','-f',join(root,file)]);console.log(`PASS ${file}`);
  }
 }finally{

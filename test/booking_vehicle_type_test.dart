@@ -141,6 +141,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'quick duration crosses midnight and editing keeps the chosen period',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final backend = BookingVehiclesRepository();
+      backend.vehicleRows = [backend.addedVehicle('Car A', 'car', '43A12345')];
+      final state = await mountBooking(tester, backend);
+      final now = DateTime.now();
+      final from = DateTime(now.year, now.month, now.day + 1, 23, 30);
+      state.setReservationPeriod(from, from.add(const Duration(hours: 1)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('+4 giờ'));
+      await tester.tap(find.text('+4 giờ'));
+      await tester.pumpAndSettle();
+      final until = from.add(const Duration(hours: 4));
+      expect(find.text(displayDate(until)), findsOneWidget);
+      expect(find.text('03:30'), findsOneWidget);
+      expect(find.text(money(60000)), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('+8 giờ')).dy,
+        tester.getCenter(find.text('+1 giờ')).dy,
+      );
+      await tester.tap(find.text('Tiếp tục'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Đổi thời gian hoặc xe'));
+      await tester.tap(find.text('Đổi thời gian hoặc xe'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn thời gian'), findsOneWidget);
+      expect(state.startsAt, from);
+      expect(state.endsAt, until);
+      expect(backend.executions, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'switching kind clears the previous vehicle scope and rejects a vehicle from another kind',
     () async {

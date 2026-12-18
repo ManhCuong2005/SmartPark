@@ -98,6 +98,13 @@ Duration retryDelay(int attempts) =>
 
 String backendMessage(String code) {
   const errors = {
+    'ALREADY_PARKED': 'Xe đã vào bãi. Hãy kiểm tra biển số và chiều quét.',
+    'GATE_BOOKING_MISMATCH':
+        'Xe có vé ở bãi khác hoặc chưa đến giờ vào. Kiểm tra lại vé trước khi nhận xe.',
+    'GATE_CHANGED':
+        'Lượt gửi hoặc phí đã thay đổi. Hãy kiểm tra lại trước khi xác nhận.',
+    'GATE_CASH_REQUIRED': 'Cần xác nhận đã thu tiền mặt trước khi cho xe ra.',
+    'GATE_KIND_REQUIRED': 'Chọn loại xe để tính phí vãng lai.',
     'KIOSK_SESSION_REQUIRED':
         'Cần chọn bãi và chiều camera trên phiên bản mới.',
     'KIOSK_DIRECTION_MISMATCH': 'Chiều quét không khớp quyền của phiên camera.',

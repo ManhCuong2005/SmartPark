@@ -5,6 +5,18 @@ import '../../../app/providers.dart';
 import '../../../domain/parking_rules.dart';
 import '../../../shared/widgets/park_widgets.dart';
 import '../../park_controller.dart';
+import '../../../shared/widgets/parking_banner.dart';
+import 'booking_widgets.dart';
+
+typedef _BookingTerms =
+    ({
+      String lot,
+      String vehicle,
+      String plate,
+      DateTime start,
+      DateTime end,
+      int amount,
+    });
 
 class PaymentScreen extends ConsumerStatefulWidget {
   const PaymentScreen({
@@ -12,10 +24,12 @@ class PaymentScreen extends ConsumerStatefulWidget {
     required this.repository,
     this.booking,
     this.newEnd,
+    this.chatSummary,
   }) : assert((booking == null) == (newEnd == null));
   final ParkController repository;
   final Json? booking;
   final DateTime? newEnd;
+  final String? chatSummary;
 
   @override
   ConsumerState<PaymentScreen> createState() => _PaymentScreenState();
@@ -29,10 +43,22 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   bool _busy = false, _finished = false, _fundedFailure = false;
   late final String? _actor;
   late final AppLifecycleListener _lifecycle;
+  bool get _inChat => widget.chatSummary != null;
   bool get _extension => widget.booking != null;
+  late final _BookingTerms _confirmedTerms;
+  _BookingTerms get _terms => (
+    lot: widget.repository.lot.id,
+    vehicle: widget.repository.vehicle.id,
+    plate: widget.repository.vehicle.plate,
+    start: widget.repository.startsAt,
+    end: widget.repository.endsAt,
+    amount: widget.repository.total,
+  );
   int get _amount =>
       _extension
           ? extensionFee(widget.booking!, widget.newEnd!)
+          : _inChat
+          ? _confirmedTerms.amount
           : widget.repository.total;
   bool get _sameAccount => widget.repository.userId == _actor && _actor != null;
 
@@ -40,6 +66,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   void initState() {
     super.initState();
     _actor = widget.repository.userId;
+    if (_inChat) _confirmedTerms = _terms;
     _lifecycle = AppLifecycleListener(
       onResume: () {
         if (_orderCode != null && !_finished) _run(_check);
@@ -106,6 +133,12 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   }
 
   Future<void> _pay() async {
+    if (_inChat && _confirmedTerms != _terms) {
+      throw const ParkFailure(
+        'Thông tin hoặc phí đã thay đổi. Hãy quay lại chat và kiểm tra lại.',
+        code: 'PRICE_CHANGED',
+      );
+    }
     if (_method == 'later') {
       if (_extension) {
         await widget.repository.extendBooking(widget.booking!, widget.newEnd!);
@@ -182,7 +215,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 
   void _finish() {
     _finished = true;
-    if (_extension) {
+    if (_extension || _inChat) {
       Navigator.pop(context, true);
     } else {
       Navigator.pushNamedAndRemoveUntil(
@@ -193,45 +226,42 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     }
   }
 
+  void _changeBooking() {
+    if (_extension || _inChat) {
+      Navigator.pop(context);
+    } else {
+      Navigator.popUntil(
+        context,
+        (route) => route.settings.name == '/booking/time' || route.isFirst,
+      );
+    }
+  }
+
   Widget _option(String method, IconData icon, String title, String subtitle) {
     final selected = _method == method;
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: ParkCard(
-        color: selected ? ParkColors.paleBlue : Colors.white,
-        borderColor: selected ? ParkColors.blue : null,
-        onTap: _busy ? null : () => setState(() => _method = method),
-        child: Row(
-          children: [
-            Icon(icon, color: ParkColors.blue, size: 28),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(subtitle),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Icon(
-              selected
-                  ? Icons.check_circle_rounded
-                  : Icons.radio_button_unchecked,
-              color: selected ? ParkColors.blue : ParkColors.muted,
-            ),
-          ],
+    final colors = Theme.of(context).colorScheme;
+    final color = switch (method) {
+      'wallet' =>
+        Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF62DBB6)
+            : ParkColors.green,
+      'later' => colors.tertiary,
+      _ => colors.primary,
+    };
+    return BookingOption(
+      leading: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .11),
+          borderRadius: BorderRadius.circular(13),
         ),
+        child: Icon(icon, color: color, size: 25),
       ),
+      title: title,
+      subtitle: subtitle,
+      selected: selected,
+      onTap: _busy ? null : () => setState(() => _method = method),
     );
   }
 
@@ -263,16 +293,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     ? null
                     : () {
                       if (_fundedFailure) {
-                        if (_extension) {
-                          Navigator.pop(context);
-                        } else {
-                          Navigator.popUntil(
-                            context,
-                            (route) =>
-                                route.settings.name == '/booking/time' ||
-                                route.isFirst,
-                          );
-                        }
+                        _changeBooking();
                       } else {
                         _run(pending ? _check : _pay);
                       }
@@ -281,48 +302,44 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         ),
         child: Column(
           children: [
-            PageHeading(
-              _extension ? 'Thanh toán gia hạn' : 'Thanh toán vé',
-              subtitle: 'Chọn phương thức phù hợp với bạn',
-            ),
+            PageHeading(_extension ? 'Thanh toán gia hạn' : 'Thanh toán vé'),
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ParkCard(
-                    color: ParkColors.paleBlue,
-                    child: Column(
-                      children: [
-                        Text(
-                          _extension
-                              ? 'Phần chưa thanh toán đến giờ ra mới'
-                              : _method == 'later'
-                              ? 'Phí dự kiến'
-                              : 'Tổng thanh toán',
-                        ),
-                        const SizedBox(height: 10),
-                        Txt(
-                          money(_amount),
-                          size: 32,
-                          color: ParkColors.blue,
-                          weight: FontWeight.w700,
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          _extension
-                              ? widget.booking!['plate'] as String
-                              : widget.repository.vehicle.plate,
-                        ),
-                        if (_extension)
-                          Text(
-                            'Giờ ra mới: ${displayDate(widget.newEnd!)} ${clock(TimeOfDay.fromDateTime(widget.newEnd!))}',
-                          ),
-                      ],
-                    ),
+                  ParkingBanner(
+                    label:
+                        _extension
+                            ? 'Phần chưa thanh toán đến giờ ra mới'
+                            : _method == 'later'
+                            ? 'Phí dự kiến'
+                            : 'Tổng thanh toán',
+                    title: money(_amount),
+                    icon: Icons.receipt_long_outlined,
+                    tag:
+                        _extension
+                            ? widget.booking!['plate'] as String
+                            : _inChat
+                            ? _confirmedTerms.plate
+                            : widget.repository.vehicle.plate,
                   ),
-                  const SizedBox(height: 24),
+                  if (_inChat || _extension) ...[
+                    const SizedBox(height: 12),
+                    BookingNote(
+                      _inChat
+                          ? widget.chatSummary!
+                          : 'Giờ ra mới: ${displayDate(widget.newEnd!)} ${clock(TimeOfDay.fromDateTime(widget.newEnd!))}',
+                    ),
+                  ],
+                  const SizedBox(height: 18),
                   if (!pending) ...[
+                    const Txt(
+                      'Phương thức thanh toán',
+                      size: 17,
+                      weight: FontWeight.w700,
+                    ),
+                    const SizedBox(height: 12),
                     _option(
                       'qr',
                       Icons.qr_code_rounded,
@@ -367,20 +384,21 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                         ),
                       ),
                   ] else ...[
-                    const ParkCard(
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          Icons.qr_code_rounded,
-                          size: 36,
-                          color: ParkColors.blue,
-                        ),
-                        title: Text('Đang chờ xác nhận thanh toán'),
-                        subtitle: Text(
-                          'Sau khi chuyển khoản, quay lại đây để xem kết quả.',
+                    if (!_fundedFailure)
+                      const ParkCard(
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.qr_code_rounded,
+                            size: 36,
+                            color: ParkColors.blue,
+                          ),
+                          title: Text('Đang chờ xác nhận thanh toán'),
+                          subtitle: Text(
+                            'Sau khi chuyển khoản, quay lại đây để xem kết quả.',
+                          ),
                         ),
                       ),
-                    ),
                     if (!_fundedFailure)
                       TextButton.icon(
                         onPressed: _busy ? null : () => _run(_openQr),
@@ -392,24 +410,16 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     const SizedBox(height: 16),
                     Semantics(
                       liveRegion: true,
-                      child: ParkCard(child: Text(_message!)),
+                      child: BookingNote(_message!, warning: true),
                     ),
                     if (!pending && !_extension)
                       TextButton(
-                        onPressed:
-                            _busy
-                                ? null
-                                : () => Navigator.popUntil(
-                                  context,
-                                  (route) =>
-                                      route.settings.name == '/booking/time' ||
-                                      route.isFirst,
-                                ),
+                        onPressed: _busy ? null : _changeBooking,
                         child: const Text('Đổi thời gian'),
                       ),
                   ],
                   const SizedBox(height: 20),
-                  Text(
+                  BookingNote(
                     _method == 'later'
                         ? 'Máy chủ kiểm tra số dư lớn hơn 100.000đ trước khi xác nhận. Phần chưa thanh toán được trừ khi xe ra; hãy giữ đủ số dư, kể cả khi quá giờ.'
                         : _extension
@@ -417,8 +427,11 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                         : 'Thanh toán trước cho thời gian đã đặt. Phần gia hạn hoặc quá giờ chưa thanh toán sẽ được trừ từ số dư khi xe ra.',
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  const Txt(
                     'Nếu lịch thay đổi hoặc hết chỗ trong lúc chuyển khoản, tiền sẽ được giữ trong số dư gửi xe để bạn đặt lại.',
+                    size: 13,
+                    color: ParkColors.muted,
+                    height: 1.45,
                   ),
                   if (_balance == null)
                     TextButton(

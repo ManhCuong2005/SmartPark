@@ -5,7 +5,7 @@ import {createServer} from 'node:http';
 import {readFile, mkdir} from 'node:fs/promises';
 import {resolve, extname} from 'node:path';
 import {chromium} from '../admin-web/node_modules/playwright/index.mjs';
-const root = resolve('build/camera-probe');
+const root = resolve(process.argv[2] ?? 'build/camera-probe');
 const server = createServer(async (request, response) => {
   try {
     const path = resolve(root, '.' + new URL(request.url, 'http://localhost').pathname);
@@ -25,6 +25,12 @@ try {
     window.cameraScene = 'far';
     window.testBookingActive = false;
     window.viAnnouncements = [];
+    window.directFrames = 0;
+    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
+      if (source instanceof HTMLVideoElement && args.length === 8) window.directFrames++;
+      return drawImage.call(this, source, ...args);
+    };
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function(...args) {
       this.addEventListener('ended', () => {
@@ -56,7 +62,12 @@ try {
         }
       }
       paint(); setInterval(paint,100);
-      return canvas.captureStream(10);
+      const stream = canvas.captureStream(10);
+      // Model a labelled webcam and a device that hides the track label.
+      if (window.cameraLabel) {
+        Object.defineProperty(stream.getVideoTracks()[0], 'label', {value:window.cameraLabel});
+      }
+      return stream;
     };
   });
   const url=`http://127.0.0.1:${server.address().port}`;
@@ -69,24 +80,53 @@ try {
       if(message.text().startsWith('KIOSK_SCAN:')) scans.push(JSON.parse(message.text().slice('KIOSK_SCAN:'.length)));
     });
     await page.goto(url);
+    if (lane === 'Cam vào') await page.evaluate(()=>window.cameraLabel='Front test camera');
+    await page.evaluate(() => {
+      window.framesRead = 0;
+      for (const method of ['read', 'readPreview']) {
+        const read = SmartParkOCR[method];
+        SmartParkOCR[method] = async (...args) => {
+          const result = await read(...args);
+          if (result && result !== 'skip') window.framesRead++;
+          return result;
+        };
+      }
+    });
     await page.getByRole('button',{name:/^Test Parking/}).click();
     await page.getByRole('button',{name:new RegExp('^'+lane)}).click();
     await page.getByRole('button',{name:lane==='Cam vào'?'Camera 1 · Front test camera':'Camera 2 · USB test camera',exact:true}).click();
-    await page.getByText(/Tự quét · Đã đọc [3-9]\d* khung/).waitFor({timeout:60000});
+    await page.waitForFunction(()=>window.framesRead >= 3, null, {timeout:60000});
+    const preview = page.locator('video').first();
+    const before = await preview.boundingBox();
+    const rate = await page.evaluate(async () => {
+      const ticks = [];
+      const start = window.framesRead;
+      do {
+        ticks.push(await new Promise(resolve => requestAnimationFrame(resolve)));
+      } while (ticks.at(-1) - ticks[0] < 1500);
+      return {fps: Math.round((ticks.length-1)*1000/(ticks.at(-1)-ticks[0])), ocr: window.framesRead - start};
+    });
+    console.log(lane, 'browser frame callbacks while scanning a distant plate', rate);
     assert.equal(scans.length,0,'far plate must not trigger a scan');
     await page.evaluate(()=>window.cameraScene='ambiguous');
-    await page.getByText('Có nhiều biển gần nhau · Chỉ giữ một xe trong vùng quét',{exact:true}).waitFor({timeout:60000});
+    await page.locator('flt-semantics-host').getByText('Chỉ đưa một biển số vào khung quét',{exact:true}).waitFor({timeout:60000});
     assert.equal(scans.length,0,'equal targets must not trigger a scan');
     const firstScanStart = Date.now();
     await page.evaluate(()=>window.cameraScene='near');
     await page.locator('flt-semantics-host').getByText('Xe chưa đăng ký đỗ online hoặc quét nhầm, vui lòng thử lại',{exact:true}).waitFor({timeout:60000});
     assert.equal(scans.length,1,'missing booking is rejected by the running session');
+    const direct = await page.evaluate(()=>window.directFrames);
+    if (lane === 'Cam vào') assert.ok(direct >= 3, 'expected direct webcam frames');
+    else assert.equal(direct, 0, 'unidentified video must use controller snapshots');
+    await page.getByRole('img',{name:'Ảnh biển số vừa quét'}).waitFor({timeout:5000});
     console.log(`PASS ${lane}: three-frame recognition to backend response ${Date.now()-firstScanStart}ms (test backend)`);
     await page.waitForFunction(()=>window.viAnnouncements.length > 0, {timeout:30000});
     assert.ok((await page.evaluate(()=>window.viAnnouncements[0])).includes('scan_invalid_ticket_vi.mp3'));
     // A booking arrives after rejection. Keep the page and camera session open.
     const start = Date.now();
     await page.evaluate(()=>window.testBookingActive=true);
+    await page.getByText('Ô tô',{exact:true}).waitFor({timeout:30000});
+    assert.deepEqual(await preview.boundingBox(), before, 'preview moved when a plate appeared');
     await page.locator('flt-semantics-host').getByText('Đã xử lý biển số này · Chờ xe tiếp theo',{exact:true}).waitFor({timeout:60000});
     assert.equal(scans.length,2,'new booking is accepted without reload, then the standing vehicle is blocked');
     assert.ok(Date.now()-start < 15000, 'new booking should be accepted after the five-second cooldown');

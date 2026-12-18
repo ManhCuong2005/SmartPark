@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
+import '../../../shared/widgets/parking_banner.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key, required this.repository});
@@ -15,206 +16,111 @@ class ProfileScreen extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 332,
-          child: Stack(
-            children: [
-              Container(
-                height: 265,
-                width: double.infinity,
-                color: ParkColors.navy,
-                child: Stack(
-                  children: [
-                    const Positioned(
-                      right: -97,
-                      top: -69,
-                      child: FigmaAsset('16:508', 'AccentGlow', size: 216),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 37, 24, 0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Txt(
-                            'Tài khoản',
-                            size: 24,
-                            color: Colors.white,
-                            weight: FontWeight.w700,
-                          ),
-                          const SizedBox(height: 30),
-                          Row(
-                            children: [
-                              Container(
-                                width: 70,
-                                height: 70,
-                                decoration: BoxDecoration(
-                                  color: ParkColors.paleBlue,
-                                  borderRadius: BorderRadius.circular(22),
-                                ),
-                                child: const Center(
-                                  child: FigmaAsset(
-                                    '16:508',
-                                    'IconUser',
-                                    size: 38,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Txt(
-                                      repository.name,
-                                      size: 20,
-                                      color: Colors.white,
-                                      weight: FontWeight.w700,
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Txt(
-                                      repository.email,
-                                      size: 12,
-                                      color: const Color(0xFFB9CFE4),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 28),
-                          const Txt(
-                            'Thành viên SmartPark',
-                            size: 13,
-                            color: Color(0xFFB9CFE4),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+        const PageHeading('Tài khoản', back: false),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+          child: ParkCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ParkingBanner(
+                  label: 'Thành viên SmartPark',
+                  icon: Icons.person_outline_rounded,
+                  title: repository.name,
+                  joined: true,
                 ),
-              ),
-              Positioned(
-                left: 23,
-                right: 23,
-                top: 236,
-                child: ParkCard(
-                  onTap: () => Navigator.pushNamed(context, '/tickets'),
-                  child: Row(
-                    children: [
-                      FigmaAsset('16:508', 'IconTicket', size: 36),
-                      SizedBox(width: 15),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Txt(
-                              '${repository.bookings.where((b) => b['customer_id'] == repository.userId).length} lượt đỗ xe',
-                              size: 18,
-                              weight: FontWeight.w700,
-                            ),
-                            SizedBox(height: 10),
-                            Txt(
-                              'Cảm ơn bạn đã đồng hành!',
-                              size: 12,
-                              color: ParkColors.muted,
-                            ),
-                          ],
-                        ),
-                      ),
-                      FigmaAsset('16:508', 'IconChevronRight', size: 21),
-                    ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                  child: Txt(
+                    repository.email,
+                    size: 13,
+                    color: ParkColors.muted,
                   ),
                 ),
-              ),
-            ],
+                ListTile(
+                  onTap: () => Navigator.pushNamed(context, '/tickets'),
+                  leading: Icon(
+                    Icons.confirmation_number_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Txt(
+                    '${repository.bookings.where((b) => b['customer_id'] == repository.userId).length} lượt đỗ xe',
+                    weight: FontWeight.w700,
+                    size: 16,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                ),
+              ],
+            ),
           ),
         ),
         if (repository.userId != null)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
             child: ProfileWalletCard(userId: repository.userId!),
           ),
         const SizedBox(height: 8),
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 25, 24, 16),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Txt('Cài đặt tài khoản', size: 17, weight: FontWeight.w700),
               const SizedBox(height: 17),
-              for (var i = 0; i < 5; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: ParkCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 15,
-                      vertical: 14,
-                    ),
-                    onTap:
-                        () => Navigator.pushNamed(
-                          context,
-                          [
-                            '/profile/edit',
-                            '/vehicles',
-                            '/sync',
-                            '/notifications',
-                            '/help',
-                          ][i],
+              ParkCard(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  children: [
+                    for (final entry in const [
+                      (
+                        'Thông tin cá nhân',
+                        Icons.person_outline_rounded,
+                        '/profile/edit',
+                      ),
+                      (
+                        'Phương tiện của tôi',
+                        Icons.directions_car_outlined,
+                        '/vehicles',
+                      ),
+                      (
+                        'Trạng thái đồng bộ',
+                        Icons.cloud_sync_outlined,
+                        '/sync',
+                      ),
+                      (
+                        'Thông báo',
+                        Icons.notifications_none_rounded,
+                        '/notifications',
+                      ),
+                      (
+                        'Trung tâm trợ giúp',
+                        Icons.help_outline_rounded,
+                        '/help',
+                      ),
+                      ('Báo cáo đỗ sai', Icons.report_outlined, '/reports'),
+                    ])
+                      ListTile(
+                        onTap: () => Navigator.pushNamed(context, entry.$3),
+                        leading: Icon(
+                          entry.$2,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
-                    child: Row(
-                      children: [
-                        FigmaAsset(
-                          '16:508',
-                          [
-                            'IconUser1',
-                            'IconCar',
-                            'IconWallet',
-                            'IconBell',
-                            'IconHelp',
-                          ][i],
-                          size: 21,
-                        ),
-                        const SizedBox(width: 13),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Txt(
-                                [
-                                  'Thông tin cá nhân',
-                                  'Phương tiện của tôi',
-                                  'Trạng thái đồng bộ',
-                                  'Thông báo',
-                                  'Trung tâm trợ giúp',
-                                ][i],
-                                size: 14,
-                              ),
-                              if (i == 2) ...[
-                                const SizedBox(height: 4),
-                                Txt(
+                        title: Txt(entry.$1, weight: FontWeight.w600),
+                        subtitle:
+                            entry.$3 != '/sync'
+                                ? null
+                                : Txt(
                                   repository.operations.isEmpty
                                       ? 'Tự động khi có kết nối mạng'
                                       : '${repository.operations.length} thao tác đang chờ xử lý',
-                                  size: 11,
+                                  size: 12,
                                   color: ParkColors.muted,
                                 ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const FigmaAsset(
-                          '16:508',
-                          'IconChevronRight',
-                          size: 17,
-                        ),
-                      ],
-                    ),
-                  ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                      ),
+                  ],
                 ),
-              ListTile(
-                leading: const Icon(Icons.report_outlined),
-                title: const Text('Báo cáo đỗ sai'),
-                onTap: () => Navigator.pushNamed(context, '/reports'),
               ),
               Consumer(
                 builder:

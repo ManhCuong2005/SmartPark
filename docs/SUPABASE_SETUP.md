@@ -80,6 +80,32 @@ các lệnh offline gửi lên sau đó bị từ chối.
 - Client chỉ có URL và publishable key. RLS bảo vệ việc đọc; thay đổi nghiệp vụ
   đi qua RPC kiểm tra quyền và transaction. Không nhúng secret/service_role key.
 
+## Trợ lý SmartPark
+
+Chat tra được bãi, giá theo giờ và số chỗ trống ngay cả khi chưa có Gemini.
+Để bật diễn giải tiếng Việt linh hoạt hơn, thêm `GEMINI_API_KEY` vào
+`supabase/.env` khi chạy Edge Function cục bộ.
+Tệp này đã nằm trong `.gitignore`. Dùng URL và publishable key của Supabase
+cục bộ trong cấu hình Flutter khi thử với function chạy trên máy.
+
+```powershell
+supabase functions serve parking-chat --env-file supabase/.env
+```
+
+Với Supabase Cloud, có thể bật Gemini bằng `GEMINI_API_KEY` trong
+**Edge Functions → Secrets**.
+Triển khai function vào đúng project mà Flutter đang sử dụng.
+
+```powershell
+supabase functions deploy parking-chat --project-ref YOUR_PROJECT_REF
+```
+
+Các câu tra cứu mẫu gồm “Bãi A còn chỗ xe máy không?” và “Bãi A ngày mai
+08:00 đến 10:00 còn chỗ ô tô không?”. Số chỗ trống lấy từ Supabase theo
+khung giờ. Người dùng chọn xe, xem phí và xác nhận
+trong chat. QR mở trang payOS và quay lại chat để kiểm tra giao dịch.
+Thông tin xe, số dư và kết quả thanh toán từ SmartPark được xử lý trong app.
+
 ## Kiểm tra cấu hình
 
 `node tools/check_cloud.mjs` chỉ đọc Auth settings và thăm dò bảng, không đăng ký

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Asset,
@@ -12,12 +12,6 @@ import { formatDateTime, initials, localDate, money } from "../data/models";
 import { useAdmin } from "../data/store";
 
 export const nav = [
-  {
-    path: "/incidents",
-    label: "Báo cáo đỗ sai",
-    icon: "IconTicket",
-    frame: "30:382",
-  },
   { path: "/", label: "Tổng quan", icon: "IconHome", frame: "30:5" },
   {
     path: "/parking",
@@ -26,6 +20,12 @@ export const nav = [
     frame: "30:177",
   },
   { path: "/bookings", label: "Đặt chỗ", icon: "IconTicket", frame: "30:382" },
+  {
+    path: "/incidents",
+    label: "Báo cáo đỗ sai",
+    icon: "IconTicket",
+    frame: "30:382",
+  },
   {
     path: "/wallets",
     label: "Số dư tài khoản",
@@ -46,16 +46,119 @@ export const nav = [
   },
 ];
 
+function firstMatches<T>(
+  items: T[],
+  limit: number,
+  matches: (item: T) => boolean,
+) {
+  const found: T[] = [];
+  for (const item of items) {
+    if (matches(item)) found.push(item);
+    if (found.length === limit) break;
+  }
+  return found;
+}
+
+function GlobalSearch() {
+  const { data } = useAdmin();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const q = search.toLocaleLowerCase("vi").trim();
+  const hits = q
+    ? [
+        ...firstMatches(data.lots, 3, (l) =>
+          `${l.name} ${l.area}`.toLocaleLowerCase("vi").includes(q),
+        ).map((l) => ({
+          label: `${l.name} (${l.occupied}/${l.capacity})`,
+          kind: "Bãi đỗ",
+          path: "/parking?q=" + encodeURIComponent(l.name),
+        })),
+        ...firstMatches(data.bookings, 3, (b) =>
+          `${b.id} ${b.customer} ${b.plate} ${b.slotCode}`
+            .toLocaleLowerCase("vi")
+            .includes(q),
+        ).map((b) => ({
+          label: `${b.plate} · ${b.customer || "Khách đặt chỗ"}`,
+          kind: "Đặt chỗ",
+          path: "/bookings?q=" + encodeURIComponent(b.plate || b.id),
+        })),
+        ...firstMatches(data.payments, 2, (p) =>
+          `${p.plate} ${p.customerName} ${p.lotName} ${p.id}`
+            .toLocaleLowerCase("vi")
+            .includes(q),
+        ).map((p) => ({
+          label: `${p.plate || p.id.slice(0, 8)} · ${money(p.amount)}`,
+          kind: "Giao dịch",
+          path: "/reports?q=" + encodeURIComponent(p.plate || p.id),
+        })),
+      ]
+    : [];
+
+  return (
+    <div className="global-search">
+      <Asset name="IconSearch" />
+      <input
+        aria-label="Tìm kiếm toàn hệ thống"
+        placeholder="Tìm bãi đỗ, biển số, giao dịch..."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setSearch("");
+        }}
+      />
+      {q && (
+        <div className="global-results">
+          {hits.length ? (
+            hits.map((h, i) => (
+              <button
+                type="button"
+                key={h.path + i}
+                onClick={() => {
+                  navigate(h.path);
+                  setSearch("");
+                }}
+              >
+                <span>{h.label}</span>
+                <small>{h.kind}</small>
+              </button>
+            ))
+          ) : (
+            <p>Không tìm thấy kết quả phù hợp.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Layout() {
+  const topbar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = topbar.current;
+    if (!bar || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return;
+    let active = true;
+    let cleanup: (() => void) | undefined;
+    // Keep the first render and navigation independent of the animation bundle.
+    import("./scrollHeader")
+      .then(({ attachHeader }) => {
+        if (active) cleanup = attachHeader(bar);
+      })
+      .catch(() => {
+        /* The sticky toolbar works without the shadow. */
+      });
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, []);
   const { pathname, search: routeSearch } = useLocation(),
-    navigate = useNavigate(),
     { data, refresh, command, signOut, profile, online, syncing, lastUpdated } =
       useAdmin();
   const [mobile, setMobile] = useState(false),
     [help, setHelp] = useState(false),
     [notifications, setNotifications] = useState(false),
     [account, setAccount] = useState(false),
-    [search, setSearch] = useState(""),
     [dark, setDark] = useState(() =>
       document.documentElement.classList.contains("dark"),
     );
@@ -76,51 +179,15 @@ export function Layout() {
     const endMs = b.endsAt ? new Date(b.endsAt).getTime() : NaN;
     return !Number.isNaN(endMs) && endMs < nowMs;
   }).length;
-  const todayRevenue = data.payments
-    .filter((p) => localDate(p.paidAt) === today)
-    .reduce((sum, p) => sum + p.amount, 0);
+  const todayRevenue = useMemo(
+    () =>
+      data.payments
+        .filter((p) => localDate(p.paidAt) === today)
+        .reduce((sum, p) => sum + p.amount, 0),
+    [data.payments, today],
+  );
   const unreadDbNotifications = data.notifications.filter((n) => !n.read);
   const hasUnreadAlerts = unreadDbNotifications.length > 0 || overdueCount > 0;
-
-  const q = search.toLocaleLowerCase("vi").trim();
-  const hits = q
-    ? [
-        ...data.lots
-          .filter((l) =>
-            `${l.name} ${l.area}`.toLocaleLowerCase("vi").includes(q),
-          )
-          .slice(0, 3)
-          .map((l) => ({
-            label: `${l.name} (${l.occupied}/${l.capacity})`,
-            kind: "Bãi đỗ",
-            path: "/parking?q=" + encodeURIComponent(l.name),
-          })),
-        ...data.bookings
-          .filter((b) =>
-            `${b.id} ${b.customer} ${b.plate} ${b.slotCode}`
-              .toLocaleLowerCase("vi")
-              .includes(q),
-          )
-          .slice(0, 3)
-          .map((b) => ({
-            label: `${b.plate} · ${b.customer || "Khách đặt chỗ"}`,
-            kind: "Đặt chỗ",
-            path: "/bookings?q=" + encodeURIComponent(b.plate || b.id),
-          })),
-        ...data.payments
-          .filter((p) =>
-            `${p.plate} ${p.customerName} ${p.lotName} ${p.id}`
-              .toLocaleLowerCase("vi")
-              .includes(q),
-          )
-          .slice(0, 2)
-          .map((p) => ({
-            label: `${p.plate || p.id.slice(0, 8)} · ${money(p.amount)}`,
-            kind: "Giao dịch",
-            path: "/reports?q=" + encodeURIComponent(p.plate || p.id),
-          })),
-      ]
-    : [];
 
   return (
     <FrameContext.Provider value={frame}>
@@ -146,11 +213,9 @@ export function Layout() {
             </span>
             <span>
               <strong>SmartPark</strong>
-              <small>ADMIN CONSOLE</small>
+              <small>Quản trị bãi đỗ</small>
             </span>
           </NavLink>
-          <div className="sidebar-line" />
-          <p className="menu-label">MENU CHÍNH</p>
           <nav>
             {nav.map((n) => (
               <NavLink
@@ -177,10 +242,6 @@ export function Layout() {
                 <Asset name="IconHelp" />
                 <strong>Trợ giúp quản lý</strong>
               </span>
-              <small>
-                Đồng bộ thời gian thực với ứng dụng Khách hàng và máy quét tự
-                động.
-              </small>
             </button>
             <button
               type="button"
@@ -196,7 +257,7 @@ export function Layout() {
           </div>
         </aside>
         <div className="workspace">
-          <header className="topbar">
+          <header className="topbar" ref={topbar}>
             <button
               type="button"
               className="mobile-menu"
@@ -205,39 +266,7 @@ export function Layout() {
             >
               ☰
             </button>
-            <div className="global-search">
-              <Asset name="IconSearch" />
-              <input
-                aria-label="Tìm kiếm toàn hệ thống"
-                placeholder="Tìm bãi đỗ, biển số, giao dịch..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setSearch("");
-                }}
-              />
-              {q && (
-                <div className="global-results">
-                  {hits.length ? (
-                    hits.map((h, i) => (
-                      <button
-                        type="button"
-                        key={h.path + i}
-                        onClick={() => {
-                          navigate(h.path);
-                          setSearch("");
-                        }}
-                      >
-                        <span>{h.label}</span>
-                        <small>{h.kind}</small>
-                      </button>
-                    ))
-                  ) : (
-                    <p>Không tìm thấy kết quả phù hợp.</p>
-                  )}
-                </div>
-              )}
-            </div>
+            <GlobalSearch />
             <div className="topbar-actions">
               <span
                 className={`demo-label ${online ? "is-online" : "is-offline"}`}

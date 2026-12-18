@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
+import '../../../shared/widgets/parking_banner.dart';
+import '../tickets/ticket_pass.dart';
+import '../tickets/booking_history_data.dart';
 import 'booking_availability_notice.dart';
+import 'booking_widgets.dart';
 
 class VehicleTypeSelectionScreen extends StatelessWidget {
   const VehicleTypeSelectionScreen({super.key, required this.repository});
@@ -25,54 +29,52 @@ class VehicleTypeSelectionScreen extends StatelessWidget {
       ),
       child: Column(
         children: [
-          PageHeading('Chọn loại phương tiện', subtitle: repository.lot.name),
+          const PageHeading('Chọn loại phương tiện'),
           Padding(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final kind in kinds)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Semantics(
-                      selected: kind == selected,
-                      button: kinds.length > 1,
-                      child: ParkCard(
-                        color:
-                            kind == selected
-                                ? ParkColors.paleBlue
-                                : Theme.of(context).colorScheme.surface,
+                ParkingBanner(
+                  label: 'Bãi đỗ đã chọn',
+                  title: repository.lot.name,
+                  tag: 'Còn ${repository.lot.spaces} chỗ',
+                ),
+                const SizedBox(height: 22),
+                if (kinds.isNotEmpty) ...[
+                  const Txt(
+                    'Bạn đi xe nào?',
+                    size: 18,
+                    weight: FontWeight.w700,
+                  ),
+                  const SizedBox(height: 12),
+                  for (final kind in kinds)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: BookingOption(
+                        leading: VehicleIcon(kind),
+                        title: kind == 'car' ? 'Ô tô' : 'Xe máy',
+                        subtitle:
+                            '${repository.vehicles.where((v) => v.kind == kind).length} xe đã lưu',
+                        rate:
+                            '${money(kind == "car" ? repository.lot.hourlyRate : repository.lot.motorcycleRate)}/giờ',
+                        selected: kind == selected,
                         onTap:
                             kinds.length > 1
                                 ? () =>
                                     repository.selectBookingVehicleKind(kind)
                                 : null,
-                        child: ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            kind == 'car'
-                                ? Icons.directions_car
-                                : Icons.two_wheeler,
-                          ),
-                          title: Text(kind == 'car' ? 'Ô tô' : 'Xe máy'),
-                          subtitle: Text(
-                            '${repository.vehicles.where((v) => v.kind == kind).length} xe trong Xe của tôi',
-                          ),
-                          trailing: Icon(
-                            kind == selected
-                                ? Icons.check_circle
-                                : Icons.radio_button_unchecked,
-                            color:
-                                kind == selected
-                                    ? ParkColors.blue
-                                    : ParkColors.muted,
-                          ),
-                        ),
                       ),
                     ),
+                  const Txt(
+                    'Bạn sẽ chọn biển số và thời gian ở bước tiếp theo.',
+                    size: 13,
+                    color: ParkColors.muted,
                   ),
-                if (kinds.isEmpty) ...[
-                  const Text(
+                ] else ...[
+                  const BookingNote(
                     'Thêm phương tiện vào Xe của tôi để bắt đầu đặt vé.',
+                    title: 'Chưa có xe đã lưu',
                   ),
                   const SizedBox(height: 16),
                   ParkButton(
@@ -80,6 +82,7 @@ class VehicleTypeSelectionScreen extends StatelessWidget {
                     onPressed: () => Navigator.pushNamed(context, '/vehicles'),
                   ),
                 ],
+                const SizedBox(height: 16),
               ],
             ),
           ),
@@ -143,150 +146,129 @@ class TimeSelectionScreen extends StatelessWidget {
       return VehicleTypeSelectionScreen(repository: repository);
     }
     final vehicles = repository.bookingVehicles;
+    final vehicle = repository.vehicle;
     return ParkPage(
-      bottom: BottomAction(
-        child: AsyncParkButton(
-          'Tiếp tục',
-          action: () => repository.prepareBooking(),
-          onSuccess: () => Navigator.pushNamed(context, '/booking/confirm'),
-        ),
-      ),
+      bottom: _BookingAction(repository: repository),
       child: Column(
         children: [
-          const PageHeading(
-            'Chọn thời gian',
-            subtitle: 'Chọn ngày và khoảng thời gian muốn đỗ',
-          ),
+          const PageHeading('Chọn thời gian'),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                BookingAvailabilityNotice(repository: repository),
                 ParkCard(
+                  padding: EdgeInsets.zero,
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final entering in [true, false])
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(entering ? 'Ngày vào' : 'Ngày ra'),
-                          subtitle: Text(
-                            displayDate(
-                              entering ? repository.date : repository.endDate,
-                            ),
-                          ),
-                          trailing: const Icon(Icons.calendar_month),
-                          onTap: () => day(context, entering),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-                ParkCard(
-                  child: Row(
-                    children: [
-                      for (final entering in [true, false])
-                        Expanded(
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.all(4),
-                            title: Text(entering ? 'Giờ vào' : 'Giờ ra'),
-                            subtitle: Text(
-                              clock(
-                                entering ? repository.start : repository.end,
-                              ),
-                              style: const TextStyle(
-                                fontSize: 23,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            onTap: () => pick(context, entering),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Txt('Thời lượng đỗ nhanh', weight: FontWeight.w600),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final hours in [1, 2, 4, 8])
-                            ChoiceChip(
-                              label: Text('+$hours giờ'),
-                              showCheckmark: false,
-                              selected:
-                                  repository.durationMinutes == hours * 60,
-                              onSelected: (_) => repository.setDuration(hours),
-                            ),
-                        ],
+                      ParkingBanner(
+                        label: 'Bãi đỗ đã chọn',
+                        title: repository.lot.name,
+                        joined: true,
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-                ParkCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        repository.bookingVehicleKind == 'car'
-                            ? 'Ô tô'
-                            : 'Xe máy',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 8),
-                      if (vehicles.length > 1)
-                        DropdownButton<String>(
-                          isExpanded: true,
-                          value: repository.vehicle.id,
-                          items: [
-                            for (final vehicle in vehicles)
-                              DropdownMenuItem(
-                                value: vehicle.id,
-                                child: Text(
-                                  '${vehicle.label} · ${vehicle.plate}',
-                                ),
-                              ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            VehicleIcon(vehicle.kind),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child:
+                                  vehicles.length > 1
+                                      ? DropdownButtonHideUnderline(
+                                        child: DropdownButton<String>(
+                                          isExpanded: true,
+                                          value: vehicle.id,
+                                          itemHeight: null,
+                                          icon: Icon(
+                                            Icons.expand_more_rounded,
+                                            color:
+                                                Theme.of(
+                                                  context,
+                                                ).colorScheme.primary,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          items: [
+                                            for (final v in vehicles)
+                                              DropdownMenuItem(
+                                                value: v.id,
+                                                child: Txt(
+                                                  '${v.label} · ${v.plate}',
+                                                  weight: FontWeight.w600,
+                                                ),
+                                              ),
+                                          ],
+                                          onChanged: repository.selectVehicle,
+                                        ),
+                                      )
+                                      : Txt(
+                                        '${vehicle.label} · ${vehicle.plate}',
+                                        weight: FontWeight.w600,
+                                      ),
+                            ),
+                            IconButton(
+                              tooltip: 'Quản lý phương tiện',
+                              onPressed:
+                                  () =>
+                                      Navigator.pushNamed(context, '/vehicles'),
+                              icon: const Icon(Icons.edit_outlined, size: 20),
+                            ),
                           ],
-                          onChanged: repository.selectVehicle,
-                        )
-                      else
-                        Text(
-                          '${repository.vehicle.label} · ${repository.vehicle.plate}',
                         ),
-                      TextButton(
-                        onPressed:
-                            () => Navigator.pushNamed(context, '/vehicles'),
-                        child: const Text('Quản lý phương tiện'),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
-                ParkCard(
-                  color: ParkColors.paleBlue,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Txt('Tạm tính', color: ParkColors.blue),
-                      Txt(
-                        money(repository.total),
-                        size: 20,
-                        color: ParkColors.blue,
-                        weight: FontWeight.w700,
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: 14),
+                BookingAvailabilityNotice(repository: repository),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = [
+                      for (final entering in [true, false])
+                        _TimeColumn(
+                          entering: entering,
+                          date: displayDate(
+                            entering ? repository.date : repository.endDate,
+                          ),
+                          time: clock(
+                            entering ? repository.start : repository.end,
+                          ),
+                          onDate: () => day(context, entering),
+                          onTime: () => pick(context, entering),
+                        ),
+                    ];
+                    if (constraints.maxWidth <
+                        MediaQuery.textScalerOf(context).scale(274)) {
+                      return Column(spacing: 10, children: columns);
+                    }
+                    return Row(
+                      spacing: 10,
+                      children: [
+                        for (final column in columns) Expanded(child: column),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 18),
+                const Txt(
+                  'Thời lượng đỗ nhanh',
+                  size: 16,
+                  weight: FontWeight.w700,
+                ),
+                const SizedBox(height: 10),
+                HourChoices(
+                  minutes: repository.durationMinutes,
+                  onSelect: repository.setDuration,
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Chọn trả trước hoặc trả sau với số dư lớn hơn 100.000đ. Phí tối thiểu 1 giờ; vé chưa vào bãi hết hiệu lực khi đến giờ ra dự kiến.',
+                const BookingNote(
+                  'Phí tối thiểu 1 giờ. Có thể trả sau nếu số dư trên 100.000đ. Nếu xe chưa vào bãi, vé hết hiệu lực vào giờ ra dự kiến.',
                 ),
               ],
             ),
@@ -297,58 +279,157 @@ class TimeSelectionScreen extends StatelessWidget {
   }
 }
 
+class _TimeColumn extends StatelessWidget {
+  const _TimeColumn({
+    required this.entering,
+    required this.date,
+    required this.time,
+    required this.onDate,
+    required this.onTime,
+  });
+  final bool entering;
+  final String date, time;
+  final VoidCallback onDate, onTime;
+
+  @override
+  Widget build(BuildContext context) {
+    final color =
+        entering
+            ? Theme.of(context).colorScheme.primary
+            : Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF62DBB6)
+            : ParkColors.green;
+    Widget field(
+      String label,
+      String value,
+      IconData icon,
+      VoidCallback tap, {
+      bool large = false,
+    }) => Semantics(
+      button: true,
+      child: InkWell(
+        onTap: tap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 17, color: color),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Txt(
+                      label,
+                      size: 13,
+                      weight: FontWeight.w600,
+                      color: color,
+                    ),
+                  ),
+                  Icon(Icons.expand_more_rounded, size: 18, color: color),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Txt(value, size: large ? 25 : 15, weight: FontWeight.w700),
+            ],
+          ),
+        ),
+      ),
+    );
+    return ParkCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          field(
+            entering ? 'Ngày vào' : 'Ngày ra',
+            date,
+            Icons.calendar_today_outlined,
+            onDate,
+          ),
+          Ink(
+            color: color.withValues(alpha: .07),
+            child: field(
+              entering ? 'Giờ vào' : 'Giờ ra',
+              time,
+              Icons.schedule_rounded,
+              onTime,
+              large: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BookingAction extends StatelessWidget {
+  const _BookingAction({required this.repository, this.confirm = false});
+  final ParkController repository;
+  final bool confirm;
+  @override
+  Widget build(BuildContext context) => BottomAction(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Txt(
+              'Tạm tính · ${historyDuration(Duration(minutes: repository.durationMinutes))}',
+              color: ParkColors.muted,
+              weight: FontWeight.w600,
+            ),
+            Txt(
+              money(repository.total),
+              color: ParkColors.blue,
+              size: 20,
+              weight: FontWeight.w700,
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        AsyncParkButton(
+          confirm ? 'Thanh toán' : 'Tiếp tục',
+          action:
+              () =>
+                  confirm
+                      ? bookingStep(context, repository.prepareBooking)
+                      : repository.prepareBooking(),
+          onSuccess:
+              () => Navigator.pushNamed(
+                context,
+                confirm ? '/booking/payment' : '/booking/confirm',
+              ),
+        ),
+      ],
+    ),
+  );
+}
+
 class BookingConfirmationScreen extends StatelessWidget {
   const BookingConfirmationScreen({super.key, required this.repository});
   final ParkController repository;
   @override
   Widget build(BuildContext context) => ParkPage(
-    bottom: BottomAction(
-      child: AsyncParkButton(
-        'Thanh toán',
-        action: () => bookingStep(context, repository.prepareBooking),
-        onSuccess: () => Navigator.pushNamed(context, '/booking/payment'),
-      ),
-    ),
+    bottom: _BookingAction(repository: repository, confirm: true),
     child: Column(
       children: [
-        const PageHeading(
-          'Xác nhận đặt chỗ',
-          subtitle: 'Vui lòng kiểm tra lại thông tin',
-          screen: '16:134',
-        ),
+        const PageHeading('Xác nhận đặt chỗ'),
         Padding(
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               BookingAvailabilityNotice(repository: repository),
-              ParkCard(
-                child: Column(
-                  children: [
-                    DetailRow('Bãi đỗ', repository.lot.name),
-                    DetailRow(
-                      'Loại xe',
-                      repository.vehicle.kind == 'car' ? 'Ô tô' : 'Xe máy',
-                    ),
-                    DetailRow(
-                      'Giờ vào',
-                      '${displayDate(repository.date)} ${clock(repository.start)}',
-                    ),
-                    DetailRow(
-                      'Giờ ra',
-                      '${displayDate(repository.endDate)} ${clock(repository.end)}',
-                    ),
-                    DetailRow('Phương tiện', repository.vehicle.plate),
-                    DetailRow('Tạm tính', money(repository.total), last: true),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              const ParkCard(
-                color: ParkColors.paleBlue,
-                child: Txt(
-                  'Hủy hợp lệ trước giờ vào được hoàn tiền vào số dư gửi xe. Vé chưa check-in sẽ hết hiệu lực khi đến giờ ra dự kiến.',
-                  color: ParkColors.blue,
-                ),
+              BookingPreview(repository: repository),
+              const SizedBox(height: 16),
+              const BookingNote(
+                'Hủy hợp lệ trước giờ vào được hoàn tiền vào số dư gửi xe. Vé chưa vào bãi sẽ hết hiệu lực vào giờ ra dự kiến.',
+                title: 'Hủy vé và hoàn tiền',
               ),
             ],
           ),
@@ -358,3 +439,51 @@ class BookingConfirmationScreen extends StatelessWidget {
   );
 }
 
+class BookingPreview extends StatelessWidget {
+  const BookingPreview({super.key, required this.repository});
+  final ParkController repository;
+  @override
+  Widget build(BuildContext context) {
+    final car = repository.vehicle.kind == 'car';
+    return TicketPass(
+      lotName: repository.lot.name,
+      plate: repository.vehicle.plate,
+      status: null,
+      startsAt: repository.startsAt,
+      endsAt: repository.endsAt,
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              VehicleIcon(repository.vehicle.kind),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Txt(
+                      car ? 'Ô tô' : 'Xe máy',
+                      size: 16,
+                      weight: FontWeight.w700,
+                    ),
+                    Txt(
+                      '${money(car ? repository.lot.hourlyRate : repository.lot.motorcycleRate)}/giờ',
+                      color: ParkColors.muted,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.maybePop(context),
+            icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+            label: const Text('Đổi thời gian hoặc xe'),
+          ),
+        ],
+      ),
+    );
+  }
+}

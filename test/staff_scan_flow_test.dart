@@ -19,6 +19,7 @@ class KioskRepository extends TestRepository {
       'action': payload['direction'] == 'entry' ? 'entered' : 'exited',
       'booking': {
         ...fixture().rows('bookings').single,
+        'vehicle_kind': 'motorcycle',
         'status': payload['direction'] == 'entry' ? 'parked' : 'completed',
         'checked_in_at': DateTime.now().toUtc().toIso8601String(),
       },
@@ -44,6 +45,7 @@ void main() {
             });
           }
           final feedback = TestScanFeedback();
+          var cameraBuilds = 0;
           late Future<void> Function(List<String>?) accept;
           await tester.pumpWidget(
             MaterialApp(
@@ -51,6 +53,7 @@ void main() {
                 repository: state,
                 feedbackFactory: () => feedback,
                 cameraBuilder: (_, onFrame) {
+                  cameraBuilds++;
                   accept = onFrame;
                   return const ColoredBox(color: Colors.black);
                 },
@@ -69,11 +72,17 @@ void main() {
           }
           expect(find.text('Chụp biển số · AI OCR'), findsNothing);
           expect(find.byType(TextField), findsNothing);
-          for (var i = 0; i < 3; i++) {
+          final initialBuilds = cameraBuilds;
+          await accept(['43A12345']);
+          await tester.pump();
+          expect(cameraBuilds, initialBuilds);
+          expect(find.textContaining('1/3'), findsOneWidget);
+          for (var i = 0; i < 2; i++) {
             await accept(['43A12345']);
           }
           await tester.pumpAndSettle();
           expect(backend.scans, hasLength(1));
+          expect(find.text('Xe máy'), findsOneWidget);
           expect(backend.scans.single['lot_id'], state.staffLots.single.id);
           expect(backend.scans.single['direction'], direction.name);
           expect(backend.scans.single['session_id'], isNotEmpty);

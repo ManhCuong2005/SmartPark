@@ -35,6 +35,14 @@ class _ParkingReportsScreenState extends State<ParkingReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = widget.repository;
+    final lots = repo.lots;
+    final reports = repo.snapshot.rows('reports');
+    final lotNames = {for (final lot in lots) lot.id: lot.name};
+    final selected = repo.lot.id;
+    final events = <Object?, List<Json>>{};
+    for (final event in repo.snapshot.rows('report_events')) {
+      (events[event['report_id']] ??= []).add(event);
+    }
     return ParkPage(
       child: Column(
         children: [
@@ -42,37 +50,92 @@ class _ParkingReportsScreenState extends State<ParkingReportsScreen> {
             repo.canStaff ? 'Báo cáo được phân công' : 'Báo cáo đỗ sai',
           ),
           Padding(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (!repo.canStaff) ...[
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value:
-                        repo.lots.any((l) => l.id == repo.lot.id)
-                            ? repo.lot.id
-                            : null,
-                    items: [
-                      for (final l in repo.lots)
-                        DropdownMenuItem(value: l.id, child: Text(l.name)),
-                    ],
-                    onChanged:
-                        (id) => repo.update(
-                          () =>
-                              repo.lot = repo.lots.firstWhere(
-                                (l) => l.id == id,
-                              ),
+                  ParkCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
-                  ),
-                  PlateInput(controller: plate, capture: repo.recognizePlate),
-                  TextField(
-                    controller: description,
-                    maxLength: 1000,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Vị trí và tình trạng đỗ sai',
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Txt(
+                                'Bãi đỗ',
+                                size: 13,
+                                color: ParkColors.muted,
+                              ),
+                              DropdownButtonHideUnderline(
+                                child: DropdownButton<String>(
+                                  isExpanded: true,
+                                  itemHeight: null,
+                                  hint: const Text('Chọn bãi đỗ'),
+                                  value:
+                                      lotNames.containsKey(selected)
+                                          ? selected
+                                          : null,
+                                  items: [
+                                    for (final l in lots)
+                                      DropdownMenuItem(
+                                        value: l.id,
+                                        child: Txt(
+                                          l.name,
+                                          weight: FontWeight.w700,
+                                          size: 16,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged:
+                                      (id) => repo.update(
+                                        () =>
+                                            repo.lot = repo.lots.firstWhere(
+                                              (l) => l.id == id,
+                                            ),
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  ParkCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      children: [
+                        PlateInput(
+                          controller: plate,
+                          capture: repo.recognizePlate,
+                        ),
+                        const SizedBox(height: 18),
+                        TextField(
+                          controller: description,
+                          maxLength: 1000,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Mô tả đỗ sai',
+                            hintText: 'Vị trí và tình trạng xe',
+                            hintMaxLines: 2,
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   AsyncParkButton(
                     'Xác nhận biển số và gửi báo cáo',
                     action: () async {
@@ -127,36 +190,53 @@ class _ParkingReportsScreenState extends State<ParkingReportsScreen> {
                     },
                   ),
                   const SizedBox(height: 20),
+                  const Txt(
+                    'Báo cáo đã gửi',
+                    size: 17,
+                    weight: FontWeight.w700,
+                  ),
+                  const SizedBox(height: 12),
                 ],
-                for (final r in repo.snapshot.rows('reports'))
+                for (final r in reports)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: ParkCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            r['plate'] as String,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Txt(
+                                r['plate'] as String,
+                                size: 18,
+                                weight: FontWeight.w700,
+                              ),
+                              Txt(
+                                reportStatuses[r['status']] ??
+                                    r['status'] as String,
+                                color: switch (r['status']) {
+                                  'resolved' => ParkColors.green,
+                                  'rejected' =>
+                                    Theme.of(context).colorScheme.error,
+                                  _ => ParkColors.blue,
+                                },
+                                size: 13,
+                                weight: FontWeight.w600,
+                              ),
+                            ],
                           ),
-                          Text(
-                            repo.lots
-                                    .where((l) => l.id == r['lot_id'])
-                                    .firstOrNull
-                                    ?.name ??
-                                '',
+                          const SizedBox(height: 6),
+                          Txt(
+                            lotNames[r['lot_id']] ?? '',
+                            color: ParkColors.muted,
+                            size: 13,
                           ),
-                          Text(r['description'] as String),
-                          Text(
-                            reportStatuses[r['status']] ??
-                                r['status'] as String,
-                          ),
-                          for (final e in repo.snapshot
-                              .rows('report_events')
-                              .where((e) => e['report_id'] == r['id']))
+                          const Divider(height: 24),
+                          Txt(r['description'] as String),
+                          for (final e in events[r['id']] ?? const <Json>[])
                             ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
@@ -173,6 +253,7 @@ class _ParkingReportsScreenState extends State<ParkingReportsScreen> {
                               ['assigned', 'in_progress'].contains(r['status']))
                             Wrap(
                               spacing: 8,
+                              runSpacing: 8,
                               children: [
                                 for (final status in [
                                   'in_progress',
@@ -199,8 +280,8 @@ class _ParkingReportsScreenState extends State<ParkingReportsScreen> {
                       ),
                     ),
                   ),
-                if (repo.snapshot.rows('reports').isEmpty)
-                  const Text('Chưa có báo cáo.'),
+                if (reports.isEmpty)
+                  const Txt('Chưa có báo cáo.', color: ParkColors.muted),
               ],
             ),
           ),
