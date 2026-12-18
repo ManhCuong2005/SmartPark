@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
 import '../../../shared/widgets/parking_banner.dart';
@@ -141,25 +140,7 @@ class TimeSelectionScreen extends StatelessWidget {
     );
   }
 
-  Future<void> setQuickHours(int hours) async {
-    HapticFeedback.selectionClick();
-    final startDt = DateTime(
-      repository.date.year,
-      repository.date.month,
-      repository.date.day,
-      repository.start.hour,
-      repository.start.minute,
-    );
-    final endDt = startDt.add(Duration(hours: hours));
-    repository.update(() {
-      repository.endDate = DateTime(endDt.year, endDt.month, endDt.day);
-      repository.end = TimeOfDay(hour: endDt.hour, minute: endDt.minute);
-    });
-    await repository.loadAvailability();
-  }
-
   @override
-<<<<<<< HEAD
   Widget build(BuildContext context) {
     if (repository.bookingVehicleKind == null) {
       return VehicleTypeSelectionScreen(repository: repository);
@@ -253,72 +234,6 @@ class TimeSelectionScreen extends StatelessWidget {
                         _TimeColumn(
                           entering: entering,
                           date: displayDate(
-=======
-  Widget build(BuildContext context) => ParkPage(
-    bottom: BottomAction(
-      child: ParkButton(
-        'Tiếp tục',
-        onPressed:
-            repository.durationMinutes <= 0
-                ? null
-                : () async {
-                    await repository.loadAvailability();
-                    if (context.mounted) {
-                      Navigator.pushNamed(context, '/booking/slots');
-                    }
-                  },
-      ),
-    ),
-    child: Column(
-      children: [
-        const PageHeading(
-          'Chọn thời gian',
-          subtitle: 'Chọn ngày và khoảng thời gian muốn đỗ',
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22),
-          child: Column(
-            children: [
-              const ParkCard(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Txt(
-                        '01 Thời gian',
-                        size: 11,
-                        color: ParkColors.blue,
-                        weight: FontWeight.w600,
-                      ),
-                    ),
-                    Expanded(
-                      child: Txt(
-                        '02 Chọn chỗ',
-                        size: 11,
-                        color: ParkColors.muted,
-                      ),
-                    ),
-                    Expanded(
-                      child: Txt(
-                        '03 Xác nhận',
-                        size: 11,
-                        color: ParkColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              ParkCard(
-                child: Column(
-                  children: [
-                    for (final entering in [true, false])
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(entering ? 'Ngày vào' : 'Ngày ra'),
-                        subtitle: Text(
-                          displayDate(
->>>>>>> origin/main
                             entering ? repository.date : repository.endDate,
                           ),
                           time: clock(
@@ -340,79 +255,11 @@ class TimeSelectionScreen extends StatelessWidget {
                     );
                   },
                 ),
-<<<<<<< HEAD
                 const SizedBox(height: 18),
                 const Txt(
                   'Thời lượng đỗ nhanh',
                   size: 16,
                   weight: FontWeight.w700,
-=======
-              ),
-              const SizedBox(height: 12),
-              // Chọn thời lượng đỗ nhanh
-              Align(
-                alignment: Alignment.centerLeft,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      const Text(
-                        'Thời lượng nhanh: ',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: ParkColors.muted,
-                        ),
-                      ),
-                      for (final h in [1, 2, 4, 8])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ActionChip(
-                            label: Text('+${h}h'),
-                            onPressed: () => setQuickHours(h),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              ParkCard(
-                onTap: () => Navigator.pushNamed(context, '/vehicles'),
-                child: Column(
-                  children: [
-                    const Txt('Phương tiện', weight: FontWeight.w600),
-                    DropdownButton<String>(
-                      isExpanded: true,
-                      value:
-                          repository.vehicles.any(
-                                (v) => v.id == repository.vehicle.id,
-                              )
-                              ? repository.vehicle.id
-                              : null,
-                      hint: const Text('Thêm phương tiện'),
-                      items:
-                          repository.vehicles
-                              .map(
-                                (v) => DropdownMenuItem(
-                                  value: v.id,
-                                  child: Text('${v.label} · ${v.plate}'),
-                                ),
-                              )
-                              .toList(),
-                      onChanged:
-                          (id) => repository.update(
-                            () => repository.selectedVehicleId = id,
-                          ),
-                    ),
-                    TextButton(
-                      onPressed:
-                          () => Navigator.pushNamed(context, '/vehicles'),
-                      child: const Text('Quản lý phương tiện'),
-                    ),
-                  ],
->>>>>>> origin/main
                 ),
                 const SizedBox(height: 10),
                 HourChoices(
@@ -577,70 +424,12 @@ class BookingConfirmationScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-<<<<<<< HEAD
               BookingAvailabilityNotice(repository: repository),
               BookingPreview(repository: repository),
               const SizedBox(height: 16),
               const BookingNote(
                 'Hủy hợp lệ trước giờ vào được hoàn tiền vào số dư gửi xe. Vé chưa vào bãi sẽ hết hiệu lực vào giờ ra dự kiến.',
                 title: 'Hủy vé và hoàn tiền',
-=======
-              const ParkCard(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Txt(
-                        '01 Thời gian',
-                        size: 11,
-                        color: ParkColors.muted,
-                      ),
-                    ),
-                    Expanded(
-                      child: Txt(
-                        '02 Chọn chỗ',
-                        size: 11,
-                        color: ParkColors.muted,
-                      ),
-                    ),
-                    Expanded(
-                      child: Txt(
-                        '03 Xác nhận',
-                        size: 11,
-                        color: ParkColors.blue,
-                        weight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              ParkCard(
-                child: Column(
-                  children: [
-                    DetailRow('Bãi đỗ', repository.lot.name),
-                    DetailRow('Vị trí đỗ', repository.slot),
-                    DetailRow(
-                      'Giờ vào',
-                      '${displayDate(repository.date)} ${clock(repository.start)}',
-                    ),
-                    DetailRow(
-                      'Giờ ra',
-                      '${displayDate(repository.endDate)} ${clock(repository.end)}',
-                    ),
-                    DetailRow('Phương tiện', repository.vehicle.plate),
-                    DetailRow('Tạm tính', money(repository.total), last: true),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              const ParkCard(
-                color: ParkColors.paleBlue,
-                child: Txt(
-                  'Có thể hủy vé đã xác nhận trước giờ vào bãi.',
-                  color: ParkColors.blue,
-                ),
->>>>>>> origin/main
               ),
             ],
           ),

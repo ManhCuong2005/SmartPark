@@ -9,23 +9,20 @@ import '../../../domain/plate_scanning.dart';
 class LivePlateCamera extends StatefulWidget {
   const LivePlateCamera({
     super.key,
-    required this.onFrame,
+    this.onFrame,
     this.shouldRead,
-    this.manual = false,
-    this.readEpoch,
-    this.onReady,
+    this.onShutter,
     required this.settingsKey,
     this.onCameraChanged,
-  });
+  }) : assert((onFrame == null) != (onShutter == null));
   final Future<void> Function(
     List<String>?, {
     PlateCapture? Function()? capture,
-  })
+  })?
   onFrame;
   final bool Function()? shouldRead;
-  final bool manual;
-  final ValueChanged<bool>? onReady;
-  final int Function()? readEpoch;
+  final ValueChanged<PlateShutter?>? onShutter;
+  bool get manual => onShutter != null;
   final String settingsKey;
   final VoidCallback? onCameraChanged;
   @override
@@ -89,7 +86,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
       _selectedCamera = description.name;
       final camera = CameraController(
         description,
-        ResolutionPreset.high,
+        widget.manual ? ResolutionPreset.veryHigh : ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup:
             defaultTargetPlatform == TargetPlatform.iOS
@@ -116,7 +113,10 @@ class _LivePlateCameraState extends State<LivePlateCamera>
         _error = null;
         _ready = true;
       });
-      widget.onReady?.call(true);
+      if (widget.manual) {
+        widget.onShutter!(_takePhoto);
+        return;
+      }
       if (kIsWeb) {
         // The timer already limits sampling. A second wall-clock check can
         // discard alternate ticks when the browser fires slightly early.
@@ -141,7 +141,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
       }
     } catch (error) {
       if (mounted && generation == _generation) {
-        widget.onReady?.call(false);
+        widget.onShutter?.call(null);
         setState(
           () =>
               _error =
@@ -150,6 +150,48 @@ class _LivePlateCameraState extends State<LivePlateCamera>
       }
     } finally {
       if (!mounted || !_active || generation != _generation) await _release();
+    }
+  }
+
+  Future<PlatePhoto> _takePhoto() async {
+    final camera = _camera;
+    final reader = _reader;
+    if (!_ready ||
+        !_active ||
+        _frame != null ||
+        camera == null ||
+        reader == null) {
+      throw StateError('Camera chưa sẵn sàng.');
+    }
+    // Keep the camera and OCR reader alive until the temporary photo is released.
+    final done = Completer<void>();
+    _frame = done.future;
+    try {
+      final file = await camera.takePicture();
+      try {
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) throw StateError('Ảnh trống.');
+        final mirrored =
+            kIsWeb &&
+            camera.description.lensDirection != CameraLensDirection.back;
+        List<PlateLine>? lines;
+        try {
+          lines = await reader.readStill(file, bytes, mirrored);
+        } catch (e) {
+          // A valid photo can still be checked manually if OCR fails.
+          debugPrint('Lỗi OCR ảnh tĩnh: ${e.runtimeType}');
+        }
+        return PlatePhoto(
+          bytes,
+          lines == null ? [] : scanCandidates(lines),
+          mirrored: mirrored,
+        );
+      } finally {
+        await reader.releasePhoto(file);
+      }
+    } finally {
+      _frame = null;
+      done.complete();
     }
   }
 
@@ -177,16 +219,12 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     LivePlateReader reader,
   ) async {
     try {
-      final epoch = widget.readEpoch?.call();
       final lines = await reader.read(
         image,
         camera.description,
         camera.value.deviceOrientation,
       );
-      if (mounted &&
-          _active &&
-          camera == _camera &&
-          epoch == widget.readEpoch?.call()) {
+      if (mounted && _active && camera == _camera) {
         await _deliver(lines, reader);
       }
     } catch (error) {
@@ -199,13 +237,8 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     LivePlateReader reader,
   ) async {
     try {
-      final epoch = widget.readEpoch?.call();
       final result = await reader.readCamera(camera);
-      if (!result.skipped &&
-          mounted &&
-          _active &&
-          camera == _camera &&
-          epoch == widget.readEpoch?.call()) {
+      if (!result.skipped && mounted && _active && camera == _camera) {
         await _deliver(result.lines, reader);
       }
     } catch (error) {
@@ -215,8 +248,8 @@ class _LivePlateCameraState extends State<LivePlateCamera>
 
   Future<void> _deliver(List<PlateLine>? lines, LivePlateReader reader) async {
     final targets = lines == null ? <PlateTarget>[] : scanTargets(lines);
-    if (!widget.manual && !_sameTargets(targets)) _targets.value = targets;
-    await widget.onFrame(
+    if (!_sameTargets(targets)) _targets.value = targets;
+    await widget.onFrame!(
       lines == null ? null : targets.map((t) => t.plate).toList(),
       capture:
           targets.length == 1
@@ -243,7 +276,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
 
   void _frameError(Object error) {
     if (mounted && _active) {
-      widget.onReady?.call(false);
+      widget.onShutter?.call(null);
       setState(() => _error = 'Camera/OCR gặp lỗi.\n$error');
     }
   }
@@ -273,7 +306,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
   Future<void> _release() =>
       _releasing ??= _disposeCamera().whenComplete(() => _releasing = null);
   Future<void> _disposeCamera() async {
-    if (_ready && mounted && !_closing) widget.onReady?.call(false);
+    if (_ready && mounted && !_closing) widget.onShutter?.call(null);
     _ready = false;
     if (mounted && !_closing) _targets.value = const [];
     _webTimer?.cancel();

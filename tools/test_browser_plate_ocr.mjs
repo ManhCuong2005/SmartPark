@@ -31,6 +31,9 @@ try {
    ['small plate on car', ['43A-123.45'], false, 36],
    ['yellow plate on car', ['43A-123.45'], false],
    ['motorcycle plate on car', ['59-X1', '123.45'], false, 60],
+   ['phone motorcycle', ['27-B1', '258.88'], false, 32],
+   ['phone mirrored', ['37-K2', '456.78'], true, 32],
+   ['phone narrow', ['27-B1', '258.88'], true, 32],
    ['clutter around plate on car', ['43A-123.45'], false, 60],
    ['tilted plate on car', ['43A-123.45'], false, 64],
    ['dim tilted plate on car', ['43A-123.45'], false, 64],
@@ -55,8 +58,22 @@ try {
     }
    }
    if (mirrored) { context.translate(1280, 0); context.scale(-1, 1); }
+   if (name.startsWith('phone')) {
+     // Simulate a two-line plate shown on a phone, with a bright bar and a dark outline.
+     context.fillStyle = '#84a4a6'; context.fillRect(0,0,1280,720);
+     context.translate(640,360); context.scale(1280/352,720/198);
+     context.transform(1,.06,.05,1,0,9);
+     context.fillStyle = '#1f1921'; context.fillRect(-54,-74,108,180);
+     context.fillStyle = '#fff'; context.fillRect(-49,-66,98,14);
+     context.fillRect(-48,-31,96,62);
+     context.strokeStyle='#382843'; context.lineWidth=1.8; context.strokeRect(-45,-29,90,58);
+     context.scale(name==='phone narrow' ? .57 : .72,1);
+     context.fillStyle='#231933'; context.font='bold 31px Arial'; context.textAlign='center';
+     context.fillText(texts[0],0,-3); context.fillText(texts[1],0,24);
+   } else {
    context.fillStyle = 'black'; context.font = `bold ${fontSize}px Arial`; context.textAlign = 'center';
    texts.forEach((text, i) => context.fillText(text, 640, texts.length === 1 ? 390 : 320 + i * 110));
+   }
    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'));
    const start = performance.now();
    const result = JSON.parse(await SmartParkOCR.read(new Uint8Array(await blob.arrayBuffer()), mirrored));
@@ -69,7 +86,8 @@ try {
   if (result.name === 'blank frame') { assert.equal(result.usable, false); continue; }
   assert.equal(result.usable, true);
   const plate = result.lines.map(line => line.text).join('').replace(/[^A-Z0-9]/g, '');
-  assert.equal(plate, result.name.startsWith('motorcycle') ? '59X112345' : '43A12345', result.name);
+  const expected = {'phone motorcycle':'27B125888','phone mirrored':'37K245678','phone narrow':'27B125888'};
+  assert.equal(plate, expected[result.name] ?? (result.name.startsWith('motorcycle') ? '59X112345' : '43A12345'), result.name);
   assert.ok(result.lines.every(line => line.left >= .1 && line.right <= .9 && line.top >= .25 && line.bottom <= .75));
   if (result.name.includes('tilted')) {
    const line = result.lines[0];
@@ -78,7 +96,7 @@ try {
   }
  }
  console.log(JSON.stringify(results));
- console.log('PASS browser OCR: one row, two rows, mirrored webcam, dim and tilted plates, blank-frame rejection');
+ console.log('PASS browser OCR: one row, two rows, phone with narrow lettering, mirrored webcam, dim and tilted plates, blank-frame rejection');
 } finally {
  await browser?.close();
  await new Promise(resolve => server.close(resolve));

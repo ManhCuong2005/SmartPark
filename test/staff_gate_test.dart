@@ -1,7 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartpark/core/theme/park_theme.dart';
-import 'package:smartpark/presentation/features/staff/live_plate_camera.dart';
+import 'package:smartpark/domain/plate_scanning.dart';
 import 'package:smartpark/presentation/features/staff/staff_gate_screen.dart';
 import 'package:smartpark/presentation/park_controller.dart';
 import 'support/test_repository.dart';
@@ -77,9 +78,15 @@ Future<void> tapLabel(WidgetTester tester, String label) async {
 
 void main() {
   late GateBackend backend;
-  late LivePlateCamera camera;
+  final bytes = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  );
+  late List<String> choices;
+  late int photos;
   Future<ParkController> mount(WidgetTester tester) async {
     backend = GateBackend();
+    choices = ['43A12345'];
+    photos = 0;
     final state = ParkController(backend, monitorConnectivity: false);
     addTearDown(state.dispose);
     await state.initialize();
@@ -95,9 +102,9 @@ void main() {
         theme: parkTheme(),
         home: StaffGateScreen(
           repository: state,
-          cameraBuilder: (c) {
-            camera = c;
-            return const SizedBox.shrink();
+          shutter: () async {
+            photos++;
+            return PlatePhoto(bytes, choices);
           },
         ),
       ),
@@ -108,10 +115,7 @@ void main() {
 
   Future<void> scan(WidgetTester tester) async {
     await tapLabel(tester, 'Chụp biển số');
-    for (var i = 0; i < 3; i++) {
-      await camera.onFrame(['43A12345']);
-    }
-    await tester.pumpAndSettle();
+    await tapLabel(tester, 'Xác nhận biển số');
   }
 
   testWidgets(
@@ -120,17 +124,19 @@ void main() {
       await mount(tester);
       expect(find.text('Xe vào'), findsNothing);
       expect(find.text('Xe ra'), findsNothing);
-      expect(camera.shouldRead!(), isFalse);
-      await camera.onFrame(['43A12345']);
-      expect(backend.previews, isEmpty);
+      expect(photos, 0);
       await tapLabel(tester, 'Chụp biển số');
-      expect(camera.shouldRead!(), isTrue);
-      await camera.onFrame(['43A12345']);
-      await camera.onFrame(['43A12345']);
+      expect(photos, 1);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '43A12345',
+      );
       expect(backend.previews, isEmpty);
-      await camera.onFrame(['43A12345']);
-      await tester.pumpAndSettle();
-      expect(camera.shouldRead!(), isFalse);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(backend.previews, isEmpty);
+      await tapLabel(tester, 'Xác nhận biển số');
       expect(backend.previews.map((p) => p['direction']), ['exit', 'entry']);
       expect(backend.previews.last['plate'], '43A12345');
       await tapLabel(tester, 'Ô tô');
@@ -139,7 +145,7 @@ void main() {
       expect(backend.commits, hasLength(1));
       expect(find.text('Đã ghi nhận xe vào'), findsOneWidget);
       await tapLabel(tester, 'Quét xe tiếp theo');
-      expect(camera.shouldRead!(), isFalse);
+      expect(photos, 1);
       await scan(tester);
       expect(find.text('Kiểm tra xe ra'), findsOneWidget);
       expect(backend.commits, hasLength(1));
@@ -188,20 +194,17 @@ void main() {
     (tester) async {
       final state = await mount(tester);
       backend.method = 'wallet';
+      choices = ['43A12345', '43A12346'];
       await tapLabel(tester, 'Chụp biển số');
-      await camera.onFrame(['43A12345']);
-      await camera.onFrame(['43A12345']);
-      await camera.onFrame(['43A12346']);
-      await tester.pumpAndSettle();
       expect(backend.previews, isEmpty);
       await tapLabel(tester, '43A12346');
-      await tapLabel(tester, 'Kiểm tra biển số');
+      await tapLabel(tester, 'Xác nhận biển số');
       expect(find.text('Xác nhận xe vào'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '43A12347');
       await tester.pump();
       expect(find.text('Xác nhận xe vào'), findsNothing);
       backend.parked.add('43A12347');
-      await tapLabel(tester, 'Kiểm tra biển số');
+      await tapLabel(tester, 'Xác nhận biển số');
       expect(find.text('Trừ ví 30.000đ · Cho xe ra'), findsOneWidget);
       state.update(() => state.snapshot = ParkingSnapshot.empty);
       await tester.pumpAndSettle();
@@ -209,6 +212,44 @@ void main() {
       expect(backend.commits, isEmpty);
     },
   );
+
+  testWidgets(
+    'retake discards OCR, unreadable photos stay available for manual correction',
+    (tester) async {
+      await mount(tester);
+      await tapLabel(tester, 'Chụp biển số');
+      await tapLabel(tester, 'Chụp lại');
+      choices = [];
+      await tapLabel(tester, 'Chụp biển số');
+      expect(photos, 2);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      await tapLabel(tester, 'Xác nhận biển số');
+      expect(backend.previews, isEmpty);
+      await tester.enterText(find.byType(TextField), '59-X1 123.45');
+      await tapLabel(tester, 'Xác nhận biển số');
+      expect(backend.previews.last['plate'], '59X112345');
+      expect(backend.commits, isEmpty);
+    },
+  );
+
+  testWidgets('two rows from the same photo need operator approval', (
+    tester,
+  ) async {
+    await mount(tester);
+    choices = scanCandidates(const [
+      PlateLine('27-B1\n', .41, .41, .58, .54),
+      PlateLine('258.88\n', .40, .545, .60, .68),
+    ]);
+    await tapLabel(tester, 'Chụp biển số');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '27B125888',
+    );
+    expect(backend.previews, isEmpty);
+    await tapLabel(tester, 'Xác nhận biển số');
+    expect(backend.previews.last['plate'], '27B125888');
+    expect(backend.commits, isEmpty);
+  });
 
   testWidgets('lookup failure never becomes an entry', (tester) async {
     await mount(tester);

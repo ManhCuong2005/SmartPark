@@ -86,10 +86,11 @@
           ratio < 1.05 || ratio > 7 || fill < .35 ||
           (regionWidth > width * .96 && regionHeight > height * .96)) continue;
       const slope = plateSlope(queue, tail, width, left, regionWidth, regionHeight);
+      const side = ratio < 2.2 ? plateSlope(queue, tail, width, top, regionHeight, regionWidth, true) : 0;
       const padX = -regionWidth * .01, padY = -regionHeight * .01;
       regions.push({left: Math.max(0, (left - padX) / width), top: Math.max(0, (top - padY) / height),
         right: Math.min(1, (right + 1 + padX) / width), bottom: Math.min(1, (bottom + 1 + padY) / height),
-        slope, gain: 155 / threshold, area: regionWidth * regionHeight});
+        slope, side, gain: 155 / threshold, area: regionWidth * regionHeight});
     }
     // shortcut: bright-region proposals need calibration for plates merged into a bright car body; OCR falls back to the guide.
     return regions.sort((a, b) => b.area - a.area).slice(0, 4);
@@ -97,15 +98,16 @@
 
   // Fit both horizontal edges to the middle half of a bright component.
   // A sloping bumper or a reflection rarely has two parallel, straight edges.
-  function plateSlope(queue, count, stride, left, width, height) {
+  function plateSlope(queue, count, stride, left, width, height, vertical = false) {
     const start = left + Math.floor(width * .25), n = Math.floor(width * .5);
     if (n < 24) return 0;
     const top = new Int32Array(n).fill(0x7fffffff);
     const bottom = new Int32Array(n).fill(-1);
     for (let i = 0; i < count; i++) {
-      const x = queue[i] % stride - start;
+      const col = queue[i] % stride, row = Math.floor(queue[i] / stride);
+      const x = (vertical ? row : col) - start;
       if (x < 0 || x >= n) continue;
-      const y = Math.floor(queue[i] / stride);
+      const y = vertical ? col : row;
       top[x] = Math.min(top[x], y);
       bottom[x] = Math.max(bottom[x], y);
     }
@@ -178,7 +180,45 @@
     return /\d{2}[A-Z]{1,2}\d{4,6}/.test(lines.map(line => line.text).join('').replace(/[^A-Z0-9]/g, ''));
   }
 
-  async function readRegion(source, region) {
+  // Motorcycle plates use tall, narrow lettering. Trim the frame and read each
+  // row separately, then map its box back into the original camera coordinates.
+  async function readRows(canvas, coordinates, slant) {
+    const {width, height} = canvas;
+    const row = document.createElement('canvas');
+    const targetW = 220, targetH = 50;
+    row.width = targetW + 32; row.height = targetH + 28;
+    const ctx = row.getContext('2d', {willReadFrequently: true});
+    const lines = [];
+    await worker.setParameters({tessedit_pageseg_mode: '7'});
+    for (let i = 0; i < 2; i++) {
+      const x = width * .075, y = height * (.07 + i * .43);
+      const w = width * .85, h = height * .43;
+      ctx.fillStyle = 'white'; ctx.fillRect(0, 0, row.width, row.height);
+      // Rotation levels the rows but perspective can still tilt the strokes.
+      const shear = slant * (targetW / w) / (targetH / h);
+      ctx.save();
+      ctx.transform(1, 0, -shear, 1, shear * row.height / 2, 0);
+      ctx.drawImage(canvas, x, y, w, h, 16, 14, targetW, targetH);
+      ctx.restore();
+      const {data} = await worker.recognize(row, {}, {blocks: true});
+      for (const block of data.blocks ?? []) for (const p of block.paragraphs ?? []) {
+        for (const line of p.lines ?? []) {
+          const b = line.bbox;
+          const offset = shear * (b.y0 + b.y1 - row.height) / 2;
+          for (const k of ['x0', 'x1']) b[k] = x + (b[k] + offset - 16) * w / targetW;
+          for (const k of ['y0', 'y1']) b[k] = y + (b[k] - 14) * h / targetH;
+        }
+      }
+      const found = textLines(data, coordinates);
+      if (found.length !== 1) return [];
+      const text = found[0].text.replace(/[-.\s]/g, '');
+      if (!(i === 0 ? /^\d{2}[A-Z]{1,2}\d?$/ : /^\d{4,5}$/).test(text)) return [];
+      lines.push(found[0]);
+    }
+    return lines;
+  }
+
+  async function readRegion(source, region, still) {
     const canvas = document.createElement('canvas');
     const sourceWidth = source.width * (region.right - region.left);
     const sourceHeight = source.height * (region.bottom - region.top);
@@ -208,6 +248,10 @@
     const padY = border / contentHeight * (region.bottom - region.top);
     const coordinates = {sin, cos, left: region.left - padX, top: region.top - padY,
       right: region.right + padX, bottom: region.bottom + padY, width: canvas.width, height: canvas.height};
+    if (still && region.area && sourceWidth / sourceHeight < 2.2) {
+      const rows = await readRows(canvas, coordinates, region.side + region.slope);
+      if (rows.length === 2) return rows;
+    }
     await worker.setParameters({tessedit_pageseg_mode: '6'});
     let {data} = await worker.recognize(canvas, {}, {blocks: true});
     let lines = textLines(data, coordinates);
@@ -240,15 +284,15 @@
     return readSource(video, video.videoWidth, video.videoHeight, false, canvas);
   }
 
-  async function read(bytes, mirrored = false, canvas = document.createElement('canvas')) {
+  async function read(bytes, mirrored = false, canvas = document.createElement('canvas'), still = true) {
     await ensureReady();
     const bitmap = await createImageBitmap(new Blob([bytes]));
     try {
-      return await readSource(bitmap, bitmap.width, bitmap.height, mirrored, canvas);
+      return await readSource(bitmap, bitmap.width, bitmap.height, mirrored, canvas, still);
     } finally { bitmap.close(); }
   }
 
-  async function readSource(source, width, height, mirrored, canvas) {
+  async function readSource(source, width, height, mirrored, canvas, still = false) {
       const cropWidth = width * .8, cropHeight = height * .5;
       const scale = Math.min(1, 1600 / cropWidth);
       if (canvas.width !== Math.round(cropWidth * scale)) canvas.width = Math.round(cropWidth * scale);
@@ -262,7 +306,7 @@
         return JSON.stringify({usable: false, lines: []});
       }
       const lines = [];
-      for (const region of regions) lines.push(...await readRegion(canvas, region));
+      for (const region of regions) lines.push(...await readRegion(canvas, region, still));
       if (!hasPlateText(lines)) {
         lines.push(...await readRegion(canvas, {left: 0, top: 0, right: 1, bottom: 1}));
       }

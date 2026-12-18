@@ -13,6 +13,7 @@ external JSPromise<JSString> _read(
   JSUint8Array bytes,
   JSBoolean mirrored,
   web.HTMLCanvasElement canvas,
+  JSBoolean still,
 );
 @JS('SmartParkOCR.readPreview')
 external JSPromise<JSString> _readPreview(
@@ -45,10 +46,24 @@ class LivePlateReader {
     });
   }
 
+  Future<List<PlateLine>?> readStill(
+    XFile file,
+    Uint8List bytes,
+    bool mirrored,
+  ) async {
+    final raw =
+        await _read(bytes.toJS, mirrored.toJS, _guide, true.toJS).toDart;
+    return _lines(raw.toDart);
+  }
+
+  Future<void> releasePhoto(XFile file) async {
+    if (file.path.startsWith('blob:')) web.URL.revokeObjectURL(file.path);
+  }
+
   Future<({bool skipped, List<PlateLine>? lines})> readCamera(
     CameraController camera,
   ) async {
-    var raw =
+    final raw =
         (await _readPreview(camera.description.name.toJS, _guide).toDart)
             .toDart;
     if (raw == 'skip') return (skipped: true, lines: null);
@@ -58,27 +73,30 @@ class LivePlateReader {
         final bytes = await file.readAsBytes();
         final mirrored =
             camera.description.lensDirection != CameraLensDirection.back;
-        raw = (await _read(bytes.toJS, mirrored.toJS, _guide).toDart).toDart;
+        final jpeg =
+            await _read(bytes.toJS, mirrored.toJS, _guide, false.toJS).toDart;
+        return (skipped: false, lines: _lines(jpeg.toDart));
       } finally {
-        if (file.path.startsWith('blob:')) web.URL.revokeObjectURL(file.path);
+        await releasePhoto(file);
       }
     }
+    return (skipped: false, lines: _lines(raw));
+  }
+
+  List<PlateLine>? _lines(String raw) {
     final result = jsonDecode(raw) as Map;
-    if (result['usable'] != true) return (skipped: false, lines: null);
-    return (
-      skipped: false,
-      lines: [
-        for (final row in result['lines'] as List)
-          PlateLine(
-            row['text'] as String,
-            (row['left'] as num).toDouble(),
-            (row['top'] as num).toDouble(),
-            (row['right'] as num).toDouble(),
-            (row['bottom'] as num).toDouble(),
-            uprightHeight: (row['characterHeight'] as num?)?.toDouble(),
-          ),
-      ],
-    );
+    if (result['usable'] != true) return null;
+    return [
+      for (final row in result['lines'] as List)
+        PlateLine(
+          row['text'] as String,
+          (row['left'] as num).toDouble(),
+          (row['top'] as num).toDouble(),
+          (row['right'] as num).toDouble(),
+          (row['bottom'] as num).toDouble(),
+          uprightHeight: (row['characterHeight'] as num?)?.toDouble(),
+        ),
+    ];
   }
 
   Future<List<PlateLine>?> read(

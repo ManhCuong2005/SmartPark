@@ -8,94 +8,50 @@ import 'live_plate_camera.dart';
 import 'gate_review.dart';
 
 class StaffGateScreen extends StatefulWidget {
-  const StaffGateScreen({
-    super.key,
-    required this.repository,
-    this.cameraBuilder,
-  });
+  const StaffGateScreen({super.key, required this.repository, this.shutter});
   final ParkController repository;
-  final Widget Function(LivePlateCamera camera)? cameraBuilder;
+  @visibleForTesting
+  final PlateShutter? shutter;
 
   @override
   State<StaffGateScreen> createState() => _StaffGateScreenState();
 }
 
-class _StaffGateScreenState extends State<StaffGateScreen>
-    with WidgetsBindingObserver {
+class _StaffGateScreenState extends State<StaffGateScreen> {
   String? lotId;
-  bool ready = false;
-  int epoch = 0, frames = 0;
-  Timer? timeout;
-  final samples = PlateConsensus();
-  final plates = <String>{};
-  bool get reading => timeout != null;
+  PlateShutter? shutter;
+  bool reading = false;
   ParkController get repo => widget.repository;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    shutter = widget.shutter;
     if (repo.staffLots.length == 1) lotId = repo.staffLots.single.id;
   }
 
-  void stop() {
-    epoch++;
-    timeout?.cancel();
-    timeout = null;
-    samples.reset();
-    plates.clear();
-    frames = 0;
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && reading) setState(stop);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    stop();
-    super.dispose();
-  }
-
-  void capture() {
-    if (reading) return;
-    stop();
-    setState(() {
-      timeout = Timer(
-        const Duration(seconds: 7),
-        () => review(fromCamera: true),
-      );
-    });
-  }
-
-  Future<void> frame(
-    List<String>? values, {
-    PlateCapture? Function()? capture,
-  }) async {
-    if (!mounted || !reading) return;
-    frames++;
-    if (values != null) {
-      plates.addAll(values);
-      final agreed = samples.observe(values, DateTime.now(), capture: capture);
-      if (agreed != null && plates.length == 1) {
-        review(fromCamera: true, consistent: true);
-        return;
+  Future<void> capture() async {
+    final take = shutter;
+    if (reading || take == null) return;
+    setState(() => reading = true);
+    try {
+      final photo = await take();
+      if (mounted && shutter == take) await review(photo);
+    } catch (_) {
+      if (mounted && shutter == take) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Chưa chụp được ảnh. Hãy thử lại hoặc nhập biển số.'),
+          ),
+        );
       }
+    } finally {
+      if (mounted) setState(() => reading = false);
     }
-    if (frames >= 5 || plates.length > 1) review(fromCamera: true);
   }
 
-  Future<void> review({
-    bool fromCamera = false,
-    bool consistent = false,
-  }) async {
+  Future<void> review([PlatePhoto? photo]) async {
     final lot = repo.staffLots.where((l) => l.id == lotId).firstOrNull;
-    final choices = plates.toList();
-    final shot =
-        choices.length == 1 ? samples.bestCapture(choices.single) : null;
-    setState(stop);
     if (lot == null) return;
     final done = await showModalBottomSheet<bool>(
       context: context,
@@ -105,15 +61,7 @@ class _StaffGateScreenState extends State<StaffGateScreen>
       enableDrag: false,
       backgroundColor: Theme.of(context).colorScheme.surface,
       constraints: const BoxConstraints(maxWidth: 480),
-      builder:
-          (_) => GateReview(
-            repository: repo,
-            lot: lot,
-            choices: choices,
-            shot: shot,
-            fromCamera: fromCamera,
-            consistent: consistent,
-          ),
+      builder: (_) => GateReview(repository: repo, lot: lot, photo: photo),
     );
     if (mounted && done == true) unawaited(repo.refresh());
   }
@@ -133,16 +81,8 @@ class _StaffGateScreenState extends State<StaffGateScreen>
     final camera = LivePlateCamera(
       key: ValueKey(lotId),
       settingsKey: 'gate:camera:${repo.userId}:$lotId',
-      manual: true,
-      shouldRead: () => reading,
-      readEpoch: () => epoch,
-      onFrame: frame,
-      onReady: (value) {
-        if (!mounted || lot?.id != lotId) return;
-        setState(() {
-          ready = value;
-          if (!value) stop();
-        });
+      onShutter: (value) {
+        if (mounted && lot?.id == lotId) setState(() => shutter = value);
       },
     );
     return ParkPage(
@@ -174,19 +114,10 @@ class _StaffGateScreenState extends State<StaffGateScreen>
                             borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        onPressed:
-                            reading
-                                ? () => setState(stop)
-                                : ready || widget.cameraBuilder != null
-                                ? capture
-                                : null,
-                        icon: Icon(
-                          reading
-                              ? Icons.close_rounded
-                              : Icons.photo_camera_rounded,
-                        ),
+                        onPressed: reading || shutter == null ? null : capture,
+                        icon: const Icon(Icons.photo_camera_rounded),
                         label: Text(
-                          reading ? 'Hủy chụp' : 'Chụp biển số',
+                          reading ? 'Đang xử lý…' : 'Chụp biển số',
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -252,7 +183,7 @@ class _StaffGateScreenState extends State<StaffGateScreen>
                 child: ParkCard(
                   onTap:
                       () => setState(() {
-                        ready = false;
+                        shutter = widget.shutter;
                         lotId = item.id;
                       }),
                   padding: const EdgeInsets.symmetric(
@@ -291,7 +222,7 @@ class _StaffGateScreenState extends State<StaffGateScreen>
                       reading
                           ? null
                           : () => setState(() {
-                            ready = false;
+                            shutter = widget.shutter;
                             lotId = null;
                           }),
                   icon: const Icon(Icons.swap_horiz_rounded, size: 18),
@@ -308,7 +239,8 @@ class _StaffGateScreenState extends State<StaffGateScreen>
                     240.0,
                     460.0,
                   ),
-                  child: widget.cameraBuilder?.call(camera) ?? camera,
+                  child:
+                      widget.shutter == null ? camera : const SizedBox.expand(),
                 ),
               ),
             ),

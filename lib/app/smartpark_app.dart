@@ -10,14 +10,9 @@ import '../presentation/features/booking/booking_screens.dart';
 import '../presentation/features/chat/parking_chat_screen.dart';
 import '../presentation/features/tickets/ticket_screens.dart';
 import '../presentation/features/account/account_screens.dart';
-<<<<<<< HEAD
 import '../presentation/features/account/wallet_screen.dart';
 import '../presentation/features/staff/automatic_scanner_screen.dart';
 import '../presentation/features/staff/staff_gate_screen.dart';
-=======
-import '../presentation/features/staff/staff_screens.dart';
-import '../presentation/features/staff/incident_screen.dart';
->>>>>>> origin/main
 
 class SmartParkApp extends ConsumerWidget {
   const SmartParkApp({
@@ -236,7 +231,6 @@ class SmartParkApp extends ConsumerWidget {
         '/help': (_) => const HelpScreen(),
         '/reports': (_) => guard(ParkingReportsScreen(repository: repository)),
         '/sync': (_) => guard(SyncQueueScreen(repository: repository)),
-<<<<<<< HEAD
         for (final name in ['/staff/home', '/staff/scan'])
           name:
               (_) => guard(
@@ -248,32 +242,6 @@ class SmartParkApp extends ConsumerWidget {
                     ),
                 staffOnly: true,
               ),
-=======
-        '/staff/home':
-            (_) =>
-                guard(StaffHomeScreen(repository: repository), staffOnly: true),
-        '/staff/scan':
-            (_) => guard(
-              StaffScannerScreen(repository: repository),
-              staffOnly: true,
-            ),
-        '/staff/confirm':
-            (_) => guard(
-              StaffConfirmationScreen(repository: repository),
-              staffOnly: true,
-            ),
-        '/staff/slots':
-            (_) => guard(
-              StaffSlotsScreen(repository: repository),
-              staffOnly: true,
-            ),
-        '/staff/incidents': (_) => guard(StaffIncidentScreen(repository: repository), staffOnly: true),
-        '/staff/account':
-            (_) => guard(
-              StaffAccountScreen(repository: repository),
-              staffOnly: true,
-            ),
->>>>>>> origin/main
       }.map(
         (route, builder) => MapEntry(
           route,

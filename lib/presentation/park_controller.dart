@@ -285,39 +285,6 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-<<<<<<< HEAD
-=======
-  Set<String> get occupied =>
-      slots
-          .where((s) => s['occupied'] == true || s['enabled'] == false)
-          .map((s) => s['code'] as String)
-          .toSet();
-
-  /// Các ô đang trong trạng thái vừa được đặt trước (trong vòng 10 phút gần đây)
-  Set<String> get recentlyReserved {
-    final tenMinutesAgo = DateTime.now().subtract(const Duration(minutes: 10));
-    final slotIds =
-        bookings
-            .where(
-              (b) =>
-                  b['lot_id'] == lot.id &&
-                  b['status'] == 'confirmed' &&
-                  b['created_at'] != null &&
-                  DateTime.tryParse(
-                        b['created_at'] as String,
-                      )?.isAfter(tenMinutesAgo) ==
-                      true,
-            )
-            .map((b) => b['slot_id'] as String)
-            .toSet();
-
-    return slots
-        .where((s) => slotIds.contains(s['id']))
-        .map((s) => s['code'] as String)
-        .toSet();
-  }
-
->>>>>>> origin/main
   List<Vehicle> get vehicles =>
       snapshot
           .rows('vehicles')
@@ -619,7 +586,6 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
     availabilityError = null;
     _notify();
     try {
-<<<<<<< HEAD
       final next = await backend.availability(
         id,
         startTime,
@@ -639,19 +605,6 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
         _availabilityLot = id;
         _availabilityStart = startTime;
         _availabilityEnd = endTime;
-=======
-      final next = await backend.availability(id, startTime, endTime);
-      if (lot.id == id && startsAt == startTime && endsAt == endTime) {
-        availabilityRows = next;
-        if (selectedSlotId != null &&
-            next.any(
-              (s) =>
-                  s['id'] == selectedSlotId &&
-                  (s['occupied'] == true || s['enabled'] == false),
-            )) {
-          selectedSlotId = null;
-        }
->>>>>>> origin/main
         // Persist availability with the scoped snapshot for offline reading.
         snapshot = ParkingSnapshot({
           ...snapshot.data,

@@ -20,7 +20,6 @@ export const nav = [
     frame: "30:177",
   },
   { path: "/bookings", label: "Đặt chỗ", icon: "IconTicket", frame: "30:382" },
-<<<<<<< HEAD
   {
     path: "/incidents",
     label: "Báo cáo đỗ sai",
@@ -33,10 +32,6 @@ export const nav = [
     icon: "IconUsers",
     frame: "30:553",
   },
-=======
-  { path: "/staff", label: "Nhân viên", icon: "IconUsers", frame: "30:553" },
-  { path: "/incidents", label: "Sự cố tại bãi", icon: "IconUsers", frame: "30:553" },
->>>>>>> origin/main
   {
     path: "/reports",
     label: "Báo cáo doanh thu",

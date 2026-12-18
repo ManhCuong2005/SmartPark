@@ -29,6 +29,15 @@ class PlateLine {
   double get centerY => (top + bottom) / 2;
 }
 
+class PlatePhoto {
+  const PlatePhoto(this.bytes, this.choices, {this.mirrored = false});
+  final Uint8List bytes;
+  final List<String> choices;
+  final bool mirrored;
+}
+
+typedef PlateShutter = Future<PlatePhoto> Function();
+
 class PlateTarget {
   const PlateTarget(this.plate, this.bounds, this.characterHeight);
   final String plate;

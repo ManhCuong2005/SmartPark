@@ -7,23 +7,17 @@ import '../../../shared/widgets/park_widgets.dart';
 import '../../../shared/widgets/parking_banner.dart';
 import '../../park_controller.dart';
 
-import 'plate_preview.dart';
-
 class GateReview extends StatefulWidget {
   const GateReview({
     super.key,
     required this.repository,
     required this.lot,
-    required this.choices,
-    required this.fromCamera,
-    required this.consistent,
-    this.shot,
+    this.photo,
   });
   final ParkController repository;
   final ParkingLot lot;
-  final bool fromCamera, consistent;
-  final List<String> choices;
-  final PlateCapture? shot;
+  final PlatePhoto? photo;
+  List<String> get choices => photo?.choices ?? const [];
   @override
   State<GateReview> createState() => _GateReviewState();
 }
@@ -46,7 +40,6 @@ class _GateReviewState extends State<GateReview> {
   void initState() {
     super.initState();
     actor = widget.repository.userId;
-    if (widget.consistent) unawaited(request());
     widget.repository.addListener(checkActor);
   }
 
@@ -59,6 +52,8 @@ class _GateReviewState extends State<GateReview> {
   @override
   void dispose() {
     widget.repository.removeListener(checkActor);
+    final photo = widget.photo;
+    if (photo != null) unawaited(MemoryImage(photo.bytes).evict());
     plate.dispose();
     super.dispose();
   }
@@ -73,7 +68,8 @@ class _GateReviewState extends State<GateReview> {
   Future<void> request({bool commit = false}) async {
     if (busy || !authorized || receipt != null) return;
     final normalized = normalizePlate(plate.text);
-    if (!isValidPlate(normalized)) {
+    if (RegExp(r'[^a-zA-Z0-9. -]').hasMatch(plate.text) ||
+        !isValidPlate(normalized)) {
       setState(
         () => error = 'Biển số chưa hợp lệ. Ví dụ 43A12345 hoặc 43B112345.',
       );
@@ -189,7 +185,7 @@ class _GateReviewState extends State<GateReview> {
             : operation != null
             ? 'Thử lại cùng lượt'
             : data == null
-            ? 'Kiểm tra biển số'
+            ? (widget.photo == null ? 'Kiểm tra biển số' : 'Xác nhận biển số')
             : entering
             ? 'Xác nhận xe vào'
             : cash
@@ -237,23 +233,53 @@ class _GateReviewState extends State<GateReview> {
               Txt(widget.lot.name, color: ParkColors.muted),
               const SizedBox(height: 16),
               if (!done) ...[
-                if (widget.fromCamera &&
-                    !widget.consistent &&
-                    data == null &&
-                    !selectKind)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Txt(
+                if (widget.photo case final photo?) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: ColoredBox(
+                      color: ParkColors.navy,
+                      child: SizedBox(
+                        height: data == null && !selectKind ? 198 : 136,
+                        width: double.infinity,
+                        child: InteractiveViewer(
+                          maxScale: 6,
+                          child: Transform.flip(
+                            flipX: photo.mirrored,
+                            child: Image.memory(
+                              photo.bytes,
+                              fit: BoxFit.contain,
+                              semanticLabel: 'Ảnh biển số vừa chụp',
+                              errorBuilder:
+                                  (_, __, ___) => const Center(
+                                    child: Text(
+                                      'Không mở được ảnh. Hãy chụp lại.',
+                                      style: TextStyle(color: Colors.white),
+                                    ),
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (data == null && !selectKind) ...[
+                    Txt(
                       widget.choices.isEmpty
                           ? 'Chưa đọc rõ biển số. Nhập tay hoặc chụp lại.'
                           : widget.choices.length > 1
-                          ? 'Có nhiều kết quả. Chọn biển đúng để kiểm tra.'
-                          : 'Ảnh chưa đủ rõ. Hãy đối chiếu biển số.',
-                      color: colors.error,
-                      weight: FontWeight.w600,
+                          ? 'Có nhiều kết quả. Chọn biển đúng trong ảnh.'
+                          : 'Phóng to ảnh để đối chiếu. Sửa biển số nếu cần.',
+                      color:
+                          widget.choices.length == 1
+                              ? ParkColors.muted
+                              : colors.error,
+                      size: 14,
                     ),
-                  ),
-                if (widget.choices.length > 1)
+                    const SizedBox(height: 12),
+                  ],
+                ],
+                if (widget.choices.length > 1 && data == null && !selectKind)
                   Wrap(
                     spacing: 8,
                     children: [
@@ -270,19 +296,10 @@ class _GateReviewState extends State<GateReview> {
                         ),
                     ],
                   ),
-                if (widget.shot != null) ...[
-                  Center(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: PlatePreview(shot: widget.shot!),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
                 TextField(
                   controller: plate,
                   enabled: !locked,
-                  autofocus: !widget.fromCamera,
+                  autofocus: widget.photo == null,
                   autocorrect: false,
                   enableSuggestions: false,
                   textCapitalization: TextCapitalization.characters,
@@ -299,7 +316,9 @@ class _GateReviewState extends State<GateReview> {
                   ),
                   onChanged: (_) => setState(clear),
                   onSubmitted: (_) {
-                    if (!locked && quote == null) request();
+                    if (widget.photo == null && !locked && quote == null) {
+                      request();
+                    }
                   },
                 ),
               ] else
@@ -456,7 +475,7 @@ class _GateReviewState extends State<GateReview> {
               if (!done && !locked)
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: Text(widget.fromCamera ? 'Chụp lại' : 'Hủy'),
+                  child: Text(widget.photo != null ? 'Chụp lại' : 'Hủy'),
                 ),
             ],
           ),

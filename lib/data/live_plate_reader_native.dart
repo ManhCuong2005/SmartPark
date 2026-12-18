@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import '../domain/models.dart';
@@ -16,6 +18,33 @@ class LivePlateReader {
       throw const ParkFailure(
         'Dùng Android/iOS hoặc mở bản Web bằng Chrome để quét camera.',
       );
+    }
+  }
+
+  Future<List<PlateLine>> readStill(
+    XFile file,
+    Uint8List bytes,
+    bool mirrored,
+  ) async {
+    final codec = await ui.instantiateImageCodec(bytes);
+    try {
+      final image = (await codec.getNextFrame()).image;
+      final width = image.width, height = image.height;
+      image.dispose();
+      final text = await _recognizer.processImage(
+        InputImage.fromFilePath(file.path),
+      );
+      return _lines(text, width, height);
+    } finally {
+      codec.dispose();
+    }
+  }
+
+  Future<void> releasePhoto(XFile file) async {
+    try {
+      await File(file.path).delete();
+    } on FileSystemException catch (e) {
+      debugPrint('Không thể xóa ảnh tạm của camera: ${e.osError?.errorCode}');
     }
   }
 
@@ -61,6 +90,19 @@ class LivePlateReader {
     final sideways = degrees == 90 || degrees == 270;
     final width = sideways ? cropped.height : cropped.width;
     final height = sideways ? cropped.width : cropped.height;
+    return _lines(recognized, width, height, crop: cropped);
+  }
+
+  List<PlateLine> _lines(
+    RecognizedText recognized,
+    int width,
+    int height, {
+    PlateCameraImage? crop,
+  }) {
+    double x(double pixel) =>
+        (crop?.left ?? 0) + pixel / width * (crop?.widthFraction ?? 1);
+    double y(double pixel) =>
+        (crop?.top ?? 0) + pixel / height * (crop?.heightFraction ?? 1);
     return [
       for (final block in recognized.blocks)
         for (final line in block.lines)
@@ -69,14 +111,10 @@ class LivePlateReader {
               (line.angle == null || line.angle!.abs() <= 25))
             PlateLine(
               line.text,
-              cropped.left +
-                  line.boundingBox.left / width * cropped.widthFraction,
-              cropped.top +
-                  line.boundingBox.top / height * cropped.heightFraction,
-              cropped.left +
-                  line.boundingBox.right / width * cropped.widthFraction,
-              cropped.top +
-                  line.boundingBox.bottom / height * cropped.heightFraction,
+              x(line.boundingBox.left),
+              y(line.boundingBox.top),
+              x(line.boundingBox.right),
+              y(line.boundingBox.bottom),
             ),
     ];
   }

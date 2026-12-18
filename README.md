@@ -29,7 +29,7 @@ số dư **lớn hơn 100.000đ**. Xem [hướng dẫn kiosk và cập nhật ba
 
 ## Chạy trên Windows
 
-`Run-SmartPark.cmd` mở ứng dụng khách hàng, cổng nhân viên thủ công trên cổng 8082 và Admin. Bấm chụp để kiểm tra lượt gửi và tự xác định xe vào hay ra. Máy quét dùng ML Kit trên Android/iOS và Tesseract.js trên Web. Lần đầu Web tải
+`Run-SmartPark.cmd` mở ứng dụng khách hàng, cổng nhân viên thủ công trên cổng 8082 và Admin. Chụp ảnh và xác nhận biển số để hệ thống kiểm tra lượt gửi và xác định xe vào hay ra. Máy quét dùng ML Kit trên Android/iOS và Tesseract.js trên Web. Lần đầu Web tải
 runtime/model OCR. Launcher chuẩn bị SQLite WASM/worker cho Flutter Web.
 
 ```powershell
