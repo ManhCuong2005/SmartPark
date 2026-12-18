@@ -3974,8 +3974,18 @@ tr.row-selected {
 }
 .plate-verify-box {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-bottom: 14px;
+  min-width: 0;
+}
+.lane-grid > *,
+.plate-input-row > .button {
+  min-width: 0;
+}
+.plate-input-row > .button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .plate-verify-box label {
   font-size: 13px;
