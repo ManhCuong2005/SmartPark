@@ -322,7 +322,8 @@ class _ParkingChatScreenState extends State<ParkingChatScreen> {
               ),
             ] else ...[
               DropdownButtonFormField<String>(
-                initialValue: selected,
+                // ignore: deprecated_member_use
+                value: selected,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Phương tiện'),
                 items: [

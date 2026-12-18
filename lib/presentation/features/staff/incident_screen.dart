@@ -239,7 +239,8 @@ class _StaffIncidentScreenState extends State<StaffIncidentScreen> {
             )
           else ...[
             DropdownButtonFormField<String>(
-              initialValue: _lotId,
+              // ignore: deprecated_member_use
+              value: _lotId,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Bãi xảy ra sự cố'),
               items: [

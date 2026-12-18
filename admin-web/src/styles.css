@@ -3384,6 +3384,12 @@ tr.row-selected {
   }
 }
 
+@media (max-width: 960px) {
+  .topbar-actions .demo-label {
+    display: none;
+  }
+}
+
 @media (max-width: 1050px) {
   .overview-charts,
   .report-charts,
