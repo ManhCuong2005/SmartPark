@@ -3,6 +3,20 @@
 class VietQrHelper {
   const VietQrHelper._();
 
+  static const int minAmount = 2000;
+  static const int maxAmount = 5000000;
+
+  /// Kiểm tra số tiền hợp lệ trước khi tạo VietQR. Trả về null nếu hợp lệ.
+  static String? validateAmount(int? amount) {
+    if (amount == null || amount <= 0) {
+      return 'Không thể tạo mã VietQR cho số tiền 0đ.';
+    }
+    if (amount < minAmount || amount > maxAmount) {
+      return 'Số tiền tạo VietQR phải từ 2.000đ đến 5.000.000đ.';
+    }
+    return null;
+  }
+
   /// Sinh chuỗi dữ liệu EMVCo VietQR chuẩn (dạng text payload) để render trực tiếp bằng qr_flutter
   /// Giúp hiển thị mã QR offline ngay lập tức, không phụ thuộc vào internet hay dịch vụ ảnh bên ngoài,
   /// và không bao giờ bị lỗi hết hạn phiên từ phía API trung gian.
@@ -12,6 +26,10 @@ class VietQrHelper {
     required int amount,
     required String description,
   }) {
+    final amountError = validateAmount(amount);
+    if (amountError != null) {
+      throw ArgumentError.value(amount, 'amount', amountError);
+    }
     String tlv(String tag, String value) {
       final len = value.length.toString().padLeft(2, '0');
       return '$tag$len$value';

@@ -6,6 +6,7 @@ import '../core/auth_error_handler.dart';
 import '../domain/plate_recognition_service.dart';
 import '../domain/device_notifications.dart';
 import '../domain/parking_repository.dart';
+import '../core/format/vi_date_format.dart';
 import '../domain/models.dart';
 import '../domain/parking_rules.dart';
 import '../domain/plate_scanning.dart';
@@ -383,7 +384,7 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
       bookings.where((b) => b['status'] == 'parked').toList();
   String get freshness =>
       online
-          ? 'Đã kết nối · ${snapshot.data['server_time'] ?? ''}'
+          ? 'Đã kết nối · ${formatViIsoDateTime(snapshot.data['server_time'], fallback: 'vừa xong')}'
           : 'Ngoại tuyến · dữ liệu đã lưu có thể thay đổi';
   void update(VoidCallback change) {
     change();
@@ -1307,9 +1308,8 @@ class ParkController extends ChangeNotifier with WidgetsBindingObserver {
 
 String money(int amount) =>
     '${amount.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}đ';
-String clock(TimeOfDay t) =>
-    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-String displayDate(DateTime t) => '${t.day}/${t.month}/${t.year}';
+String clock(TimeOfDay t) => formatViClock(t);
+String displayDate(DateTime t) => formatViDate(t);
 String statusLabel(String s) =>
     const {
       'confirmed': 'Đã xác nhận',

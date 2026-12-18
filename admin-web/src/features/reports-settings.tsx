@@ -21,6 +21,7 @@ import { useAdmin, exportCsv } from "../data/store";
 import {
   compactMoney,
   estimateParkingFee,
+  formatDate,
   formatDateTime,
   formatDuration,
   formatTime,
@@ -859,6 +860,18 @@ export function ReportsPage() {
               }}
               placeholder="Tìm biển số, khách hàng, người thu..."
             />
+            {(query.trim() || lotFilter !== "all") && (
+              <Button
+                secondary
+                onClick={() => {
+                  setQuery("");
+                  setLotFilter("all");
+                  setPage(1);
+                }}
+              >
+                Xóa bộ lọc
+              </Button>
+            )}
           </div>
         </div>
 
@@ -883,7 +896,7 @@ export function ReportsPage() {
                       <td>
                         <strong>{formatTime(p.paidAt)}</strong>
                         <small className="cell-sub">
-                          {formatDateTime(p.paidAt).split(" ")[0]}
+                          {formatDate(p.paidAt)}
                         </small>
                       </td>
                       <td>{p.lotName || "Bãi đỗ"}</td>

@@ -12,6 +12,7 @@ import '../presentation/features/tickets/ticket_screens.dart';
 import '../presentation/features/account/account_screens.dart';
 import '../presentation/features/account/wallet_screen.dart';
 import '../presentation/features/staff/automatic_scanner_screen.dart';
+import '../presentation/features/staff/incident_screen.dart';
 import '../presentation/features/staff/staff_gate_screen.dart';
 
 class SmartParkApp extends ConsumerWidget {
@@ -239,9 +240,29 @@ class SmartParkApp extends ConsumerWidget {
                     : StaffGateScreen(
                       key: ValueKey(repository.userId),
                       repository: repository,
+                      onToggleTheme: () {
+                        final dark =
+                            ref.read(themeModeProvider) == ThemeMode.dark ||
+                            (ref.read(themeModeProvider) == ThemeMode.system &&
+                                MediaQuery.platformBrightnessOf(context) ==
+                                    Brightness.dark);
+                        setAppThemeMode(
+                          ref,
+                          dark ? ThemeMode.light : ThemeMode.dark,
+                        );
+                      },
                     ),
                 staffOnly: true,
               ),
+        '/staff/incidents':
+            (context) => guard(
+              StaffIncidentScreen(
+                repository: repository,
+                initialLotId:
+                    ModalRoute.of(context)?.settings.arguments as String?,
+              ),
+              staffOnly: true,
+            ),
       }.map(
         (route, builder) => MapEntry(
           route,

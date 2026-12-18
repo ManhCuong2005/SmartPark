@@ -1,16 +1,17 @@
-import { gsap } from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-
-gsap.registerPlugin(ScrollTrigger);
-
 export function attachHeader(bar: HTMLElement) {
-  const trigger = ScrollTrigger.create({
-    start: 1,
-    end: () => Number.MAX_SAFE_INTEGER,
-    toggleClass: { targets: bar, className: "scrolled" },
-  });
+  let raf = 0;
+  const sync = () => {
+    raf = 0;
+    bar.classList.toggle("scrolled", window.scrollY >= 1);
+  };
+  const onScroll = () => {
+    if (!raf) raf = window.requestAnimationFrame(sync);
+  };
+  sync();
+  window.addEventListener("scroll", onScroll, { passive: true });
   return () => {
-    trigger.kill();
+    window.removeEventListener("scroll", onScroll);
+    if (raf) window.cancelAnimationFrame(raf);
     bar.classList.remove("scrolled");
   };
 }

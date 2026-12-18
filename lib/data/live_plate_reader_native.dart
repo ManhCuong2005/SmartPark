@@ -24,8 +24,9 @@ class LivePlateReader {
   Future<List<PlateLine>> readStill(
     XFile file,
     Uint8List bytes,
-    bool mirrored,
-  ) async {
+    bool mirrored, {
+    bool fullFrame = false,
+  }) async {
     final codec = await ui.instantiateImageCodec(bytes);
     try {
       final image = (await codec.getNextFrame()).image;
@@ -48,11 +49,14 @@ class LivePlateReader {
     }
   }
 
+  Future<Uint8List?> snapshot() async => null;
+
   Future<List<PlateLine>?> read(
     CameraImage image,
     CameraDescription camera,
-    DeviceOrientation orientation,
-  ) async {
+    DeviceOrientation orientation, {
+    bool fullFrame = false,
+  }) async {
     final android = Platform.isAndroid;
     final compensation =
         {
@@ -72,7 +76,12 @@ class LivePlateReader {
     if (rotation == null) {
       throw const ParkFailure('Camera trả về hướng ảnh không hỗ trợ.');
     }
-    final cropped = preparePlateCameraImage(image, degrees, android: android);
+    final cropped = preparePlateCameraImage(
+      image,
+      degrees,
+      android: android,
+      fullFrame: fullFrame,
+    );
     _guide = cropped;
     _rotation = degrees;
     if (!cropped.usable) return null;
@@ -120,7 +129,8 @@ class LivePlateReader {
   }
 
   Future<({bool skipped, List<PlateLine>? lines})> readCamera(
-    CameraController camera,
-  ) => throw UnsupportedError('Native scanning uses the live image stream.');
+    CameraController camera, {
+    bool fullFrame = false,
+  }) => throw UnsupportedError('Native scanning uses the live image stream.');
   Future<void> close() => _recognizer.close();
 }

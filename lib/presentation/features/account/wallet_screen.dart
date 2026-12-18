@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/providers.dart';
-import '../../park_controller.dart' show money, clock, displayDate;
+import '../../../core/format/vi_date_format.dart';
+import '../../../domain/vietqr_service.dart';
+import '../../park_controller.dart' show money;
 import '../../../shared/widgets/park_widgets.dart';
 
 class WalletScreen extends ConsumerStatefulWidget {
@@ -29,7 +31,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _refresh);
-    ref.listenManual(parkControllerProvider, (_, __) => _refresh());
+    ref.listenManual(parkControllerProvider, (prev, next) {
+      if (prev?.snapshot != next.snapshot) _refresh();
+    });
     _refresh();
   }
 
@@ -78,12 +82,13 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
 
   Future<void> _create() async {
     final amount = int.tryParse(_amount.text.trim());
-    if (amount == null || amount < 2000 || amount > 5000000) {
-      setState(() => _message = 'Nhập số tiền từ 2.000 ₫ đến 5.000.000 ₫.');
+    final amountError = VietQrHelper.validateAmount(amount);
+    if (amountError != null) {
+      setState(() => _message = amountError);
       return;
     }
     await _run(() async {
-      final url = await ref.read(payosTopupRepositoryProvider).create(amount);
+      final url = await ref.read(payosTopupRepositoryProvider).create(amount!);
       if (!mounted) return;
       _amount.clear();
       await _load();
@@ -248,7 +253,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                       label: Text(money(amount)),
                       selected: int.tryParse(value.text) == amount,
                       showCheckmark: false,
-                      selectedColor: ParkColors.blue,
+                      selectedColor: Theme.of(context).colorScheme.primary,
                       backgroundColor:
                           Theme.of(context).scaffoldBackgroundColor,
                       labelStyle: TextStyle(
@@ -280,20 +285,48 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
         const SizedBox(height: 22),
         SizedBox(
           width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: _busy ? null : _create,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 54),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            icon: const Icon(Icons.qr_code_2_rounded, size: 21),
-            label: const Text(
-              'Tạo QR chuyển khoản',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
+          child: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _amount,
+            builder: (context, value, _) {
+              final parsed = int.tryParse(value.text.trim());
+              final zeroBlocked = value.text.trim().isNotEmpty && (parsed ?? 0) <= 0;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (zeroBlocked)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Txt(
+                        'Không thể tạo mã VietQR cho số tiền 0đ.',
+                        size: 12.5,
+                        color: Theme.of(context).colorScheme.error,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                  FilledButton.icon(
+                    onPressed: _busy || zeroBlocked ? null : _create,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 54),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 16,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 21),
+                    label: const Text(
+                      'Tạo QR chuyển khoản',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
         if (_busy)
@@ -392,7 +425,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                       if (date != null) ...[
                         const SizedBox(height: 4),
                         Txt(
-                          '${displayDate(date)} · ${clock(TimeOfDay.fromDateTime(date))}',
+                          formatViDateTime(date),
                           size: 12,
                           color: ParkColors.muted,
                         ),

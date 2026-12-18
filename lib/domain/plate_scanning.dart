@@ -72,29 +72,60 @@ class PlateCapture {
   }
 }
 
-List<PlateTarget> scanTargets(List<PlateLine> lines) {
+List<PlateTarget> scanTargets(List<PlateLine> lines, {bool fullFrame = false}) {
+  final minLeft = fullFrame ? .01 : .1;
+  final maxRight = fullFrame ? .99 : .9;
+  final minTop = fullFrame ? .01 : .25;
+  final maxBottom = fullFrame ? .99 : .75;
+  final minCharH = fullFrame ? .015 : .018;
+  final minPlateCharH = fullFrame ? .022 : .035;
+  final minPlateW = fullFrame ? .07 : .12;
   final visible =
       lines
           .where(
             (l) =>
-                l.left >= .1 &&
-                l.right <= .9 &&
-                l.top >= .25 &&
-                l.bottom <= .75 &&
-                l.characterHeight >= .018,
+                l.left >= minLeft &&
+                l.right <= maxRight &&
+                l.top >= minTop &&
+                l.bottom <= maxBottom &&
+                l.characterHeight >= minCharH,
           )
           .toList()
         ..sort((a, b) => a.top.compareTo(b.top));
   final candidates = <String, PlateTarget>{};
   void add(String text, PlateLine bounds, double characterHeight) {
     // shortcut: apparent character size estimates proximity; calibrate for the installed camera and plate types.
-    if (characterHeight < .035 || bounds.right - bounds.left < .12) return;
-    for (final plate in plateCandidates(text)) {
+    if (characterHeight < minPlateCharH ||
+        bounds.right - bounds.left < minPlateW) {
+      return;
+    }
+    for (final plate in plateCandidates(text, repairOcr: fullFrame)) {
       final previous = candidates[plate];
       if (previous == null || previous.characterHeight < characterHeight) {
         candidates[plate] = PlateTarget(plate, bounds, characterHeight);
       }
     }
+  }
+
+  String repairRow1Series(String row1) {
+    final norm = normalizePlate(row1);
+    if (RegExp(r'^\d{2}[A-Z]{1,2}\d?$').hasMatch(norm)) return norm;
+    if (!fullFrame || norm.length < 3 || norm.length > 4) return norm;
+    if (!RegExp(r'^\d{2}').hasMatch(norm)) return norm;
+    const toSeriesLetter = {
+      '8': 'B',
+      '5': 'S',
+      '6': 'G',
+      '2': 'Z',
+      '4': 'A',
+      '0': 'D',
+    };
+    final mapped = toSeriesLetter[norm[2]];
+    if (mapped == null) return norm;
+    final candidate = '${norm.substring(0, 2)}$mapped${norm.substring(3)}';
+    return RegExp(r'^\d{2}[A-Z]{1,2}\d?$').hasMatch(candidate)
+        ? candidate
+        : norm;
   }
 
   for (final line in visible) {
@@ -103,21 +134,25 @@ List<PlateTarget> scanTargets(List<PlateLine> lines) {
     for (final next in visible) {
       final height = line.bottom - line.top;
       final gap = next.top - line.bottom;
+      final minGap = fullFrame ? -height * .85 : -height * .3;
+      final maxCenterShift = fullFrame ? .42 : .25;
       if (next.top <= line.top ||
-          gap < -height * .3 ||
+          next.bottom <= line.bottom ||
+          gap < minGap ||
           gap > height * 1.8 ||
           (line.centerX - next.centerX).abs() >
-              (line.right - line.left + next.right - next.left) * .25) {
+              (line.right - line.left + next.right - next.left) *
+                  maxCenterShift) {
         continue;
       }
-      if (!RegExp(
-            r'^\d{2}[A-Z]{1,2}\d?$',
-          ).hasMatch(normalizePlate(line.text)) ||
-          !RegExp(r'^\d{4,5}$').hasMatch(normalizePlate(next.text))) {
+      final row1 = repairRow1Series(line.text);
+      final row2 = normalizePlate(next.text);
+      if (!RegExp(r'^\d{2}[A-Z]{1,2}\d?$').hasMatch(row1) ||
+          !RegExp(r'^\d{4,5}$').hasMatch(row2)) {
         continue;
       }
       add(
-        '${line.text}\n${next.text}',
+        '$row1\n$row2',
         PlateLine(
           '',
           math.min(line.left, next.left),
@@ -143,6 +178,8 @@ List<String> scanCandidates(List<PlateLine> lines) =>
     scanTargets(lines).map((target) => target.plate).toList();
 
 class PlateConsensus {
+  PlateConsensus({this.requiredMatches = 3});
+  final int requiredMatches;
   final _samples = <({String? plate, PlateCapture? capture})>[];
   DateTime? _lastSample;
   final _blocked = <String, ({DateTime at, DateTime seen})>{};
@@ -199,6 +236,6 @@ class PlateConsensus {
     _samples.add((plate: plate, capture: eligible ? capture?.call() : null));
     if (_samples.length > 5) _samples.removeAt(0);
     if (!eligible) return null;
-    return matches(plate) >= 3 ? plate : null;
+    return matches(plate) >= requiredMatches ? plate : null;
   }
 }

@@ -4,27 +4,36 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../data/live_plate_reader.dart';
+import '../../../domain/parking_rules.dart';
 import '../../../domain/plate_scanning.dart';
 
 class LivePlateCamera extends StatefulWidget {
   const LivePlateCamera({
     super.key,
     this.onFrame,
+    this.onAutoCapture,
     this.shouldRead,
     this.onShutter,
     required this.settingsKey,
     this.onCameraChanged,
-  }) : assert((onFrame == null) != (onShutter == null));
+    this.fullFrame = false,
+    this.requiredMatches = 3,
+  }) : assert(
+         onFrame != null || onShutter != null || onAutoCapture != null,
+       );
   final Future<void> Function(
     List<String>?, {
     PlateCapture? Function()? capture,
   })?
   onFrame;
+  final Future<void> Function(PlatePhoto photo)? onAutoCapture;
   final bool Function()? shouldRead;
   final ValueChanged<PlateShutter?>? onShutter;
-  bool get manual => onShutter != null;
+  bool get manual => onFrame == null && onAutoCapture == null;
   final String settingsKey;
   final VoidCallback? onCameraChanged;
+  final bool fullFrame;
+  final int requiredMatches;
   @override
   State<LivePlateCamera> createState() => _LivePlateCameraState();
 }
@@ -44,6 +53,10 @@ class _LivePlateCameraState extends State<LivePlateCamera>
   String? _selectedCamera;
   int _generation = 0;
   final _targets = ValueNotifier<List<PlateTarget>>(const []);
+  late final _autoConsensus = PlateConsensus(
+    requiredMatches: widget.requiredMatches,
+  );
+  bool _capturingAuto = false;
 
   @override
   void initState() {
@@ -61,10 +74,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     try {
       // Some devices never answer discovery. Keep manual entry and retry usable.
       final discovery = availableCameras();
-      final cameras =
-          widget.manual
-              ? await discovery.timeout(const Duration(seconds: 12))
-              : await discovery;
+      final cameras = await discovery.timeout(const Duration(seconds: 12));
       if (!mounted || !_active || generation != _generation) return;
       if (cameras.isEmpty) throw StateError('Không tìm thấy camera.');
       final preferences = await SharedPreferences.getInstance();
@@ -113,8 +123,10 @@ class _LivePlateCameraState extends State<LivePlateCamera>
         _error = null;
         _ready = true;
       });
-      if (widget.manual) {
+      if (widget.onShutter != null) {
         widget.onShutter!(_takePhoto);
+      }
+      if (widget.manual) {
         return;
       }
       if (kIsWeb) {
@@ -176,16 +188,27 @@ class _LivePlateCameraState extends State<LivePlateCamera>
             camera.description.lensDirection != CameraLensDirection.back;
         List<PlateLine>? lines;
         try {
-          lines = await reader.readStill(file, bytes, mirrored);
+          lines = await reader.readStill(
+            file,
+            bytes,
+            mirrored,
+            fullFrame: widget.fullFrame,
+          );
         } catch (e) {
           // A valid photo can still be checked manually if OCR fails.
           debugPrint('Lỗi OCR ảnh tĩnh: ${e.runtimeType}');
         }
-        return PlatePhoto(
-          bytes,
-          lines == null ? [] : scanCandidates(lines),
-          mirrored: mirrored,
-        );
+        final targets =
+            lines == null
+                ? const <PlateTarget>[]
+                : scanTargets(lines, fullFrame: widget.fullFrame);
+        final choices =
+            targets.isNotEmpty
+                ? targets.map((t) => t.plate).toList()
+                : lines == null
+                ? <String>[]
+                : plateCandidates(lines.map((l) => l.text).join('\n'));
+        return PlatePhoto(bytes, choices, mirrored: mirrored);
       } finally {
         await reader.releasePhoto(file);
       }
@@ -223,6 +246,7 @@ class _LivePlateCameraState extends State<LivePlateCamera>
         image,
         camera.description,
         camera.value.deviceOrientation,
+        fullFrame: widget.fullFrame,
       );
       if (mounted && _active && camera == _camera) {
         await _deliver(lines, reader);
@@ -237,7 +261,10 @@ class _LivePlateCameraState extends State<LivePlateCamera>
     LivePlateReader reader,
   ) async {
     try {
-      final result = await reader.readCamera(camera);
+      final result = await reader.readCamera(
+        camera,
+        fullFrame: widget.fullFrame,
+      );
       if (!result.skipped && mounted && _active && camera == _camera) {
         await _deliver(result.lines, reader);
       }
@@ -247,15 +274,69 @@ class _LivePlateCameraState extends State<LivePlateCamera>
   }
 
   Future<void> _deliver(List<PlateLine>? lines, LivePlateReader reader) async {
-    final targets = lines == null ? <PlateTarget>[] : scanTargets(lines);
+    final targets =
+        lines == null
+            ? <PlateTarget>[]
+            : scanTargets(lines, fullFrame: widget.fullFrame);
     if (!_sameTargets(targets)) _targets.value = targets;
-    await widget.onFrame!(
-      lines == null ? null : targets.map((t) => t.plate).toList(),
-      capture:
-          targets.length == 1
-              ? () => reader.capture(targets.single.bounds)
-              : null,
-    );
+    if (widget.onFrame != null) {
+      await widget.onFrame!(
+        lines == null ? null : targets.map((t) => t.plate).toList(),
+        capture:
+            targets.length == 1
+                ? () => reader.capture(targets.single.bounds)
+                : null,
+      );
+    }
+    if (widget.onAutoCapture != null && !_capturingAuto) {
+      if (lines == null) {
+        _autoConsensus.reset();
+        return;
+      }
+      final plates = targets.map((t) => t.plate).toList();
+      final now = DateTime.now();
+      final confirmed =
+          widget.requiredMatches <= 1
+              ? (plates.length == 1
+                  ? _autoConsensus.observe(plates, now)
+                  : null)
+              : _autoConsensus.observe(plates, now);
+      if (confirmed != null && mounted && _active) {
+        _autoConsensus.block(confirmed, now);
+        _capturingAuto = true;
+        try {
+          Uint8List? bytes = await reader.snapshot();
+          var mirrored = false;
+          if ((bytes == null || bytes.isEmpty) && _camera != null) {
+            try {
+              final file = await _camera!.takePicture();
+              try {
+                bytes = await file.readAsBytes();
+                mirrored =
+                    kIsWeb &&
+                    _camera!.description.lensDirection !=
+                        CameraLensDirection.back;
+              } finally {
+                await reader.releasePhoto(file);
+              }
+            } catch (_) {
+              // Keep confirmed plate even if camera hardware refuses concurrent still snap.
+            }
+          }
+          if (mounted && _active) {
+            await widget.onAutoCapture!(
+              PlatePhoto(
+                bytes ?? Uint8List(0),
+                [confirmed],
+                mirrored: mirrored,
+              ),
+            );
+          }
+        } finally {
+          _capturingAuto = false;
+        }
+      }
+    }
   }
 
   bool _sameTargets(List<PlateTarget> next) {
@@ -463,7 +544,12 @@ class _LivePlateCameraState extends State<LivePlateCamera>
                   flipX: flipPreview,
                   child: IgnorePointer(
                     child: RepaintBoundary(
-                      child: CustomPaint(painter: _ScanGuide(_targets)),
+                      child: CustomPaint(
+                        painter: _ScanGuide(
+                          _targets,
+                          fullFrame: widget.fullFrame,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -477,49 +563,131 @@ class _LivePlateCameraState extends State<LivePlateCamera>
 }
 
 class _ScanGuide extends CustomPainter {
-  _ScanGuide(this.listenable) : super(repaint: listenable);
+  _ScanGuide(this.listenable, {this.fullFrame = false})
+    : super(repaint: listenable);
   final ValueNotifier<List<PlateTarget>> listenable;
+  final bool fullFrame;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final region = Rect.fromLTRB(
-      size.width * .1,
-      size.height * .25,
-      size.width * .9,
-      size.height * .75,
-    );
-    final shade =
-        Path()
-          ..addRect(Offset.zero & size)
-          ..addRect(region)
-          ..fillType = PathFillType.evenOdd;
-    canvas.drawPath(shade, Paint()..color = Colors.black45);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(region, const Radius.circular(12)),
-      Paint()
-        ..color = Colors.tealAccent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
-    );
     final targets = listenable.value;
-    for (final target in targets) {
-      final bounds = target.bounds;
-      canvas.drawRect(
-        Rect.fromLTRB(
-          bounds.left * size.width,
-          bounds.top * size.height,
-          bounds.right * size.width,
-          bounds.bottom * size.height,
-        ),
+    if (!fullFrame) {
+      final region = Rect.fromLTRB(
+        size.width * .1,
+        size.height * .25,
+        size.width * .9,
+        size.height * .75,
+      );
+      final shade =
+          Path()
+            ..addRect(Offset.zero & size)
+            ..addRect(region)
+            ..fillType = PathFillType.evenOdd;
+      canvas.drawPath(shade, Paint()..color = Colors.black45);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(region, const Radius.circular(12)),
         Paint()
-          ..color =
-              targets.length == 1 ? Colors.greenAccent : Colors.orangeAccent
+          ..color = Colors.tealAccent
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3,
       );
+    } else {
+      // Full-frame AI scanner: unobstructed view with subtle outer corner brackets.
+      final padX = size.width * .04;
+      final padY = size.height * .05;
+      const len = 24.0;
+      final cornerPaint =
+          Paint()
+            ..color =
+                targets.isNotEmpty
+                    ? Colors.greenAccent
+                    : Colors.tealAccent.withValues(alpha: .75)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..strokeCap = StrokeCap.round;
+      final left = padX, right = size.width - padX;
+      final top = padY, bottom = size.height - padY;
+      canvas.drawLine(Offset(left, top), Offset(left + len, top), cornerPaint);
+      canvas.drawLine(Offset(left, top), Offset(left, top + len), cornerPaint);
+      canvas.drawLine(
+        Offset(right, top),
+        Offset(right - len, top),
+        cornerPaint,
+      );
+      canvas.drawLine(
+        Offset(right, top),
+        Offset(right, top + len),
+        cornerPaint,
+      );
+      canvas.drawLine(
+        Offset(left, bottom),
+        Offset(left + len, bottom),
+        cornerPaint,
+      );
+      canvas.drawLine(
+        Offset(left, bottom),
+        Offset(left, bottom - len),
+        cornerPaint,
+      );
+      canvas.drawLine(
+        Offset(right, bottom),
+        Offset(right - len, bottom),
+        cornerPaint,
+      );
+      canvas.drawLine(
+        Offset(right, bottom),
+        Offset(right, bottom - len),
+        cornerPaint,
+      );
+    }
+
+    for (final target in targets) {
+      final bounds = target.bounds;
+      final rect = Rect.fromLTRB(
+        (bounds.left * size.width - 6).clamp(0.0, size.width),
+        (bounds.top * size.height - 6).clamp(0.0, size.height),
+        (bounds.right * size.width + 6).clamp(0.0, size.width),
+        (bounds.bottom * size.height + 6).clamp(0.0, size.height),
+      );
+      final boxColor =
+          targets.length == 1 ? Colors.greenAccent : Colors.orangeAccent;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(8)),
+        Paint()
+          ..color = boxColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.5,
+      );
+      if (fullFrame) {
+        final label = TextPainter(
+          text: TextSpan(
+            text: ' ${target.plate} ',
+            style: const TextStyle(
+              color: Color(0xFF0A1628),
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              letterSpacing: .6,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final tagTop = (rect.top - label.height - 8).clamp(
+          4.0,
+          size.height - label.height - 4,
+        );
+        final tagLeft = rect.left.clamp(4.0, size.width - label.width - 12);
+        final tagRect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(tagLeft, tagTop, label.width + 8, label.height + 4),
+          const Radius.circular(6),
+        );
+        canvas.drawRRect(tagRect, Paint()..color = boxColor);
+        label.paint(canvas, Offset(tagLeft + 4, tagTop + 2));
+      }
     }
   }
 
   @override
   bool shouldRepaint(covariant _ScanGuide oldDelegate) =>
-      oldDelegate.listenable != listenable;
+      oldDelegate.listenable != listenable ||
+      oldDelegate.fullFrame != fullFrame;
 }

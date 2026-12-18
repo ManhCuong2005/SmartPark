@@ -16,6 +16,23 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
   final _search = TextEditingController();
   bool _current = true;
   String _filter = 'all';
+  ParkingSnapshot? _cachedSnapshot;
+  String? _cachedUserId;
+  BookingHistoryData? _cachedData;
+
+  BookingHistoryData _historyData(ParkController repo) {
+    if (_cachedData != null &&
+        identical(_cachedSnapshot, repo.snapshot) &&
+        _cachedUserId == repo.userId) {
+      return _cachedData!;
+    }
+    _cachedSnapshot = repo.snapshot;
+    _cachedUserId = repo.userId;
+    return _cachedData = BookingHistoryData.fromSnapshot(
+      repo.snapshot,
+      repo.userId,
+    );
+  }
   static const _filters = {
     'all': 'Tất cả',
     'completed': 'Hoàn thành',
@@ -144,12 +161,12 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
                       label: Text(option.value),
                       selected: _filter == option.key,
                       showCheckmark: false,
-                      selectedColor: ParkColors.blue,
+                      selectedColor: colors.primary,
                       backgroundColor: colors.surface,
                       side: BorderSide(
                         color:
                             _filter == option.key
-                                ? ParkColors.blue
+                                ? colors.primary
                                 : theme.dividerColor,
                       ),
                       labelStyle: TextStyle(
@@ -157,11 +174,20 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
                         fontWeight: FontWeight.w600,
                         color:
                             _filter == option.key
-                                ? Colors.white
+                                ? colors.onPrimary
                                 : colors.onSurface,
                       ),
                       onSelected: (_) => setState(() => _filter = option.key),
                     ),
+                if (_search.text.trim().isNotEmpty || _filter != 'all')
+                  ActionChip(
+                    avatar: const Icon(Icons.filter_alt_off_outlined, size: 16),
+                    label: const Text('Xóa bộ lọc'),
+                    onPressed: () {
+                      _search.clear();
+                      setState(() => _filter = 'all');
+                    },
+                  ),
               ],
             ),
           ],
@@ -173,7 +199,7 @@ class _TicketHistoryScreenState extends State<TicketHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = widget.repository;
-    final data = BookingHistoryData.fromSnapshot(repo.snapshot, repo.userId);
+    final data = _historyData(repo);
     final colors = Theme.of(context).colorScheme;
     final query = _search.text.trim().toLowerCase();
     final plate = query.replaceAll(RegExp(r'[.\s-]'), '');

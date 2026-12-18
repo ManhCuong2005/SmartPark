@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/format/vi_date_format.dart';
 import '../../../domain/parking_rules.dart';
 import '../../../domain/plate_scanning.dart';
 import '../../../shared/widgets/park_widgets.dart';
@@ -13,10 +14,12 @@ class GateReview extends StatefulWidget {
     required this.repository,
     required this.lot,
     this.photo,
+    this.autoPreview = false,
   });
   final ParkController repository;
   final ParkingLot lot;
   final PlatePhoto? photo;
+  final bool autoPreview;
   List<String> get choices => photo?.choices ?? const [];
   @override
   State<GateReview> createState() => _GateReviewState();
@@ -41,6 +44,11 @@ class _GateReviewState extends State<GateReview> {
     super.initState();
     actor = widget.repository.userId;
     widget.repository.addListener(checkActor);
+    if (widget.autoPreview && isValidPlate(normalizePlate(plate.text))) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && authorized) unawaited(request());
+      });
+    }
   }
 
   void checkActor() {
@@ -156,8 +164,155 @@ class _GateReviewState extends State<GateReview> {
   }
 
   String time(dynamic raw) {
-    final t = DateTime.parse(raw as String).toLocal();
-    return '${clock(TimeOfDay.fromDateTime(t))} · ${displayDate(t)}';
+    return formatViIsoDateTime(raw);
+  }
+
+  /// Kiểm tra biển số hiện tại có khớp với ảnh quét OCR và vé trên hệ thống không.
+  Widget? _plateMatchBanner(BuildContext context, Json? data) {
+    final normalized = normalizePlate(plate.text);
+    if (normalized.isEmpty) return null;
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scannedChoices = widget.choices.map(normalizePlate).toSet();
+    final editedDiffersFromScan =
+        scannedChoices.isNotEmpty &&
+        isValidPlate(normalized) &&
+        !scannedChoices.contains(normalized);
+
+    if (data != null) {
+      final isEntry = data['direction'] == 'entry';
+      final isCash = data['method'] == 'cash';
+      final isMatchedTicket = !isCash;
+      final bg =
+          isMatchedTicket
+              ? (dark ? const Color(0xFF14352B) : ParkColors.paleGreen)
+              : (dark ? const Color(0xFF2E2616) : const Color(0xFFFFF6E7));
+      final fg =
+          isMatchedTicket
+              ? (dark ? const Color(0xFF5EEAD4) : ParkColors.green)
+              : (dark ? const Color(0xFFFCD34D) : const Color(0xFF9A5B00));
+      final message =
+          isMatchedTicket
+              ? (isEntry
+                  ? 'Khớp biển số $normalized với vé đặt trước hợp lệ'
+                  : 'Khớp biển số $normalized với lượt đang gửi trong bãi')
+              : (isEntry
+                  ? 'Biển số $normalized chưa có vé đặt trước · Ghi nhận xe vãng lai'
+                  : 'Khớp biển số $normalized với lượt xe vãng lai đang gửi');
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isMatchedTicket
+                    ? Icons.verified_rounded
+                    : Icons.info_outline_rounded,
+                color: fg,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: fg,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (editedDiffersFromScan) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: colors.errorContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: colors.onErrorContainer,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Biển số đã sửa ($normalized) khác ảnh quét (${scannedChoices.first}). Hãy đối chiếu kỹ trước khi check-in.',
+                  style: TextStyle(
+                    color: colors.onErrorContainer,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (isValidPlate(normalized)) {
+      final matchedBooking =
+          widget.repository.snapshot
+              .rows('bookings')
+              .where(
+                (b) =>
+                    b['lot_id'] == widget.lot.id &&
+                    normalizePlate((b['plate'] ?? '').toString()) ==
+                        normalized &&
+                    (b['status'] == 'confirmed' || b['status'] == 'parked'),
+              )
+              .firstOrNull;
+      if (matchedBooking != null) {
+        final isParked = matchedBooking['status'] == 'parked';
+        final bg = dark ? const Color(0xFF14352B) : ParkColors.paleGreen;
+        final fg = dark ? const Color(0xFF5EEAD4) : ParkColors.green;
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.verified_rounded, color: fg, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isParked
+                        ? 'Khớp biển số $normalized — Xe đang gửi trong bãi'
+                        : 'Khớp biển số $normalized với vé đặt trước tại bãi này',
+                    style: TextStyle(
+                      color: fg,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+    }
+    return null;
   }
 
   @override
@@ -233,7 +388,8 @@ class _GateReviewState extends State<GateReview> {
               Txt(widget.lot.name, color: ParkColors.muted),
               const SizedBox(height: 16),
               if (!done) ...[
-                if (widget.photo case final photo?) ...[
+                if (widget.photo case final photo?
+                    when photo.bytes.isNotEmpty) ...[
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
                     child: ColoredBox(
@@ -304,10 +460,21 @@ class _GateReviewState extends State<GateReview> {
                   enableSuggestions: false,
                   textCapitalization: TextCapitalization.characters,
                   textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Biển số xe',
                     hintText: '43A12345',
-                    suffixIcon: Icon(Icons.edit_outlined),
+                    suffixIcon:
+                        !locked && plate.text.isNotEmpty
+                            ? IconButton(
+                              tooltip: 'Xóa biển số',
+                              icon: const Icon(Icons.close_rounded, size: 20),
+                              onPressed:
+                                  () => setState(() {
+                                    plate.clear();
+                                    clear();
+                                  }),
+                            )
+                            : const Icon(Icons.edit_outlined),
                   ),
                   style: const TextStyle(
                     fontSize: 22,
@@ -321,6 +488,7 @@ class _GateReviewState extends State<GateReview> {
                     }
                   },
                 ),
+                if (_plateMatchBanner(context, data) case final banner?) banner,
               ] else
                 Txt(
                   data!['plate'] as String,

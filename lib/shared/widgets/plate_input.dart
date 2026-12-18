@@ -61,13 +61,25 @@ class _PlateInputState extends State<PlateInput> {
         ],
       ),
       const SizedBox(height: 14),
-      TextField(
-        controller: widget.controller,
-        textCapitalization: TextCapitalization.characters,
-        decoration: const InputDecoration(
-          labelText: 'Biển số thực tế',
-          prefixIcon: Icon(Icons.pin_outlined),
-        ),
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: widget.controller,
+        builder:
+            (context, value, _) => TextField(
+              controller: widget.controller,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                labelText: 'Biển số thực tế',
+                prefixIcon: const Icon(Icons.pin_outlined),
+                suffixIcon:
+                    value.text.isEmpty
+                        ? null
+                        : IconButton(
+                          tooltip: 'Xóa biển số',
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: widget.controller.clear,
+                        ),
+              ),
+            ),
       ),
       const SizedBox(height: 12),
       const Txt(

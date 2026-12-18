@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/format/vi_date_format.dart';
 import '../../park_controller.dart';
 import '../booking/payment_screen.dart';
 
@@ -16,7 +17,7 @@ typedef _ChatBooking =
 
 String _vietnamTime(DateTime time) {
   final vietnam = time.toUtc().add(const Duration(hours: 7));
-  return '${clock(TimeOfDay.fromDateTime(vietnam))} ${displayDate(vietnam)}';
+  return formatViDateTime(vietnam);
 }
 
 class ParkingChatScreen extends StatefulWidget {
@@ -127,7 +128,20 @@ class _ParkingChatScreenState extends State<ParkingChatScreen> {
       final reply =
           answer['reply'] as String? ?? await _describeAvailability(answer);
       if (!_sameAccount) return;
-      setState(() => _messages.add({'role': 'model', 'text': reply}));
+      final suggestions =
+          answer['suggestions'] is List
+              ? (answer['suggestions'] as List)
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
+              : const <Json>[];
+      setState(
+        () => _messages.add({
+          'role': 'model',
+          'text': reply,
+          if (suggestions.isNotEmpty) 'suggestions': suggestions,
+        }),
+      );
     } catch (error) {
       if (!_sameAccount) return;
       setState(() {
@@ -308,6 +322,7 @@ class _ParkingChatScreenState extends State<ParkingChatScreen> {
               ),
             ] else ...[
               DropdownButtonFormField<String>(
+                // ignore: deprecated_member_use
                 value: selected,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Phương tiện'),
@@ -402,8 +417,100 @@ class _ParkingChatScreenState extends State<ParkingChatScreen> {
                 },
                 child: const Text('Xem vé'),
               ),
+            if (message['suggestions'] case final List suggestions
+                when suggestions.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              for (final raw in suggestions.whereType<Map>()) ...[
+                _suggestionCard(Map<String, dynamic>.from(raw)),
+                const SizedBox(height: 8),
+              ],
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _suggestionCard(Json item) {
+    final theme = Theme.of(context);
+    final lotId = (item['lot_id'] ?? '').toString();
+    final name = (item['name'] ?? '').toString();
+    final area = (item['area'] ?? '').toString();
+    final reason = (item['reason'] ?? '').toString();
+    final hours = (item['hours'] as num?)?.toInt() ?? 2;
+    final fee = (item['estimated_fee'] as num?)?.toInt() ?? 0;
+    final kind = (item['kind'] ?? 'car').toString();
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  name,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ),
+              Text(
+                money(fee),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$area · Ước tính $hours giờ (${kind == 'motorcycle' ? 'Xe máy' : 'Ô tô'})',
+            style: TextStyle(
+              fontSize: 12,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (reason.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              reason,
+              style: TextStyle(
+                fontSize: 12,
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.tonal(
+              onPressed: () {
+                if (!_sameAccount || lotId.isEmpty) return;
+                final matchedLot =
+                    widget.repository.lots
+                        .where((l) => l.id == lotId)
+                        .firstOrNull;
+                if (matchedLot != null) {
+                  widget.repository.update(
+                    () => widget.repository.lot = matchedLot,
+                  );
+                }
+                Navigator.pop(context);
+                Navigator.pushNamed(context, '/parking/detail');
+              },
+              child: const Text('Xem & đặt bãi này'),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -414,7 +521,16 @@ class _ParkingChatScreenState extends State<ParkingChatScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: const Text('Trợ lý SmartPark'),
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Trợ lý SmartPark'),
+            Text(
+              'AI tìm bãi & ước tính phí trực tiếp trên máy',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Đóng chat',
@@ -462,11 +578,12 @@ class _ParkingChatScreenState extends State<ParkingChatScreen> {
                       if (_messages.isEmpty)
                         Wrap(
                           spacing: 8,
+                          runSpacing: 6,
                           children: [
                             for (final suggestion in [
-                              'Tìm bãi theo khu vực',
-                              'Đặt chỗ gửi xe',
-                              'Thanh toán thế nào?',
+                              'Tìm bãi ô tô rẻ nhất 2 tiếng',
+                              'Bãi xe máy còn chỗ gửi 3 giờ',
+                              'Ước tính tiền gửi xe cả ngày',
                             ])
                               ActionChip(
                                 label: Text(suggestion),
@@ -477,7 +594,7 @@ class _ParkingChatScreenState extends State<ParkingChatScreen> {
                         ),
                       _bubble(const {
                         'text':
-                            'Bạn muốn kiểm tra chỗ trống hay đặt lịch gửi xe? Hãy cho mình biết tên bãi và khung giờ bạn cần.',
+                            'Xin chào! Mình là Trợ lý AI chạy trực tiếp trên máy (không cần API key). Hãy cho mình biết loại xe, thời gian gửi hoặc khu vực để gợi ý bãi tốt nhất và ước tính tiền ngay.',
                       }),
                     ],
                   ),
@@ -488,17 +605,32 @@ class _ParkingChatScreenState extends State<ParkingChatScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: TextField(
-                          controller: _input,
-                          enabled: !_busy,
-                          maxLength: 1000,
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: _send,
-                          decoration: const InputDecoration(
-                            labelText: 'Nhập tin nhắn',
-                            counterText: '',
-                            border: OutlineInputBorder(),
-                          ),
+                        child: ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _input,
+                          builder:
+                              (context, value, _) => TextField(
+                                controller: _input,
+                                enabled: !_busy,
+                                maxLength: 1000,
+                                textInputAction: TextInputAction.send,
+                                onSubmitted: _send,
+                                decoration: InputDecoration(
+                                  labelText: 'Nhập tin nhắn',
+                                  counterText: '',
+                                  border: const OutlineInputBorder(),
+                                  suffixIcon:
+                                      value.text.isEmpty
+                                          ? null
+                                          : IconButton(
+                                            tooltip: 'Xóa tin nhắn',
+                                            icon: const Icon(
+                                              Icons.close_rounded,
+                                              size: 18,
+                                            ),
+                                            onPressed: _input.clear,
+                                          ),
+                                ),
+                              ),
                         ),
                       ),
                       const SizedBox(width: 8),

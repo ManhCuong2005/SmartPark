@@ -61,6 +61,7 @@ class VehiclesScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 16),
                             DropdownButtonFormField<String>(
+                              // ignore: deprecated_member_use
                               value: kind,
                               isExpanded: true,
                               decoration: InputDecoration(

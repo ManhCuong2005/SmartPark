@@ -42,11 +42,20 @@ export function OverviewPage() {
     }
     return counts;
   }, [data.bookings]);
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(`${date}T12:00:00`);
-    d.setDate(d.getDate() - 6 + i);
-    return localDate(d);
-  });
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : localDate();
+  const lotMap = useMemo(
+    () => new Map(data.lots.map((l) => [l.id, l.name])),
+    [data.lots],
+  );
+  const days = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(`${safeDate}T12:00:00`);
+        d.setDate(d.getDate() - 6 + i);
+        return localDate(d);
+      }),
+    [safeDate],
+  );
 
   const trafficPoints = days.map((d) => {
     const count = checkIns.get(d) ?? 0;
@@ -70,8 +79,8 @@ export function OverviewPage() {
             <input
               aria-label="Ngày tổng quan"
               type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
+              value={safeDate}
+              onChange={(e) => setDate(e.target.value || localDate())}
             />
           </label>
         }
@@ -116,8 +125,8 @@ export function OverviewPage() {
             <div>
               <h2>Lượt xe vào · 7 ngày</h2>
               <p className="panel-sub">
-                Tính đến {date.slice(8, 10)}/{date.slice(5, 7)}/
-                {date.slice(0, 4)}
+                Tính đến {safeDate.slice(8, 10)}/{safeDate.slice(5, 7)}/
+                {safeDate.slice(0, 4)}
               </p>
             </div>
             <Badge tone="blue">{weekTotal} lượt xe</Badge>
@@ -186,9 +195,7 @@ export function OverviewPage() {
                   <td>
                     <span className="plate">{b.plate}</span>
                   </td>
-                  <td>
-                    {data.lots.find((l) => l.id === b.lotId)?.name ?? "—"}
-                  </td>
+                  <td>{lotMap.get(b.lotId) ?? "—"}</td>
                   <td>
                     {b.start} – {b.end}
                   </td>
@@ -318,6 +325,18 @@ export function ParkingPage() {
                 <option value="disabled">Tạm ngưng</option>
               </select>
             </label>
+            {(query.trim() || statusFilter !== "all") && (
+              <Button
+                secondary
+                onClick={() => {
+                  setQuery("");
+                  setStatusFilter("all");
+                  setPage(1);
+                }}
+              >
+                Xóa bộ lọc
+              </Button>
+            )}
           </div>
         </div>
 
@@ -405,7 +424,7 @@ export function ParkingPage() {
         )}
       </Panel>
 
-      <Panel>
+      <Panel className="capacity-summary-panel">
         <h2>Sức chứa theo loại xe</h2>
         {data.lots
           .filter((l) => !current || l.id === current)

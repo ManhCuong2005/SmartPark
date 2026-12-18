@@ -4,15 +4,23 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
-import { emptyData, formatTime, localDate, statusLabels } from "./models";
+import {
+  emptyData,
+  formatDateTime,
+  formatTime,
+  localDate,
+  statusLabels,
+} from "./models";
 import type { AdminData, AdminNotification, Row, VehicleKind } from "./models";
 import { AdminLogin } from "../components/admin-auth";
+import { UiIcon } from "../components/ui";
 
 type Store = {
   data: AdminData;
@@ -232,7 +240,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     [lastUpdated, setLastUpdated] = useState(""),
     [busy, setBusy] = useState(false),
     [recovery, setRecovery] = useState(false),
-    [newPassword, setNewPassword] = useState("");
+    [newPassword, setNewPassword] = useState(""),
+    [showNewPassword, setShowNewPassword] = useState(false);
   const generation = useRef(0),
     refreshing = useRef(false),
     queuedRefresh = useRef(false),
@@ -288,7 +297,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       );
       setData(normalize(rows, session.user.id));
       setOnline(true);
-      setLastUpdated(new Date().toLocaleString("vi-VN"));
+      setLastUpdated(formatDateTime(new Date()));
     } catch (e) {
       if (generation.current === requestGeneration) {
         setOnline(false);
@@ -351,22 +360,40 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     };
   }, [session, refresh]);
 
-  async function command(name: string, params: Row) {
-    try {
-      const { error } = await supabase.rpc(name, params);
-      if (error) throw error;
-      await refresh();
-      return true;
-    } catch (e) {
-      setToast(message(e));
-      return false;
-    }
-  }
+  const command = useCallback(
+    async (name: string, params: Row) => {
+      try {
+        const { error } = await supabase.rpc(name, params);
+        if (error) throw error;
+        await refresh();
+        return true;
+      } catch (e) {
+        setToast(message(e));
+        return false;
+      }
+    },
+    [refresh],
+  );
 
-  async function signOut() {
+  const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut({ scope: "local" });
     if (error) setToast(authErrorMessage(error, "signOut"));
-  }
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({
+      data,
+      profile,
+      notice: setToast,
+      refresh,
+      command,
+      signOut,
+      online,
+      syncing,
+      lastUpdated,
+    }),
+    [data, profile, refresh, command, signOut, online, syncing, lastUpdated],
+  );
 
   if (recovery && session)
     return (
@@ -395,14 +422,27 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           <h1>Đặt mật khẩu mới</h1>
           <label>
             Mật khẩu mới
-            <input
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-            />
+            <div className="password-field-wrap">
+              <input
+                type={showNewPassword ? "text" : "password"}
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                className="password-toggle-btn"
+                aria-label={
+                  showNewPassword ? "Ẩn mật khẩu mới" : "Hiện mật khẩu mới"
+                }
+                aria-pressed={showNewPassword}
+                onClick={() => setShowNewPassword((v) => !v)}
+              >
+                <UiIcon name={showNewPassword ? "eye-off" : "eye"} size={17} />
+              </button>
+            </div>
           </label>
           <button className="button" disabled={busy}>
             Lưu mật khẩu
@@ -457,19 +497,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       </main>
     );
   return (
-    <Context.Provider
-      value={{
-        data,
-        profile,
-        notice: setToast,
-        refresh,
-        command,
-        signOut,
-        online,
-        syncing,
-        lastUpdated,
-      }}
-    >
+    <Context.Provider value={contextValue}>
       {children}
       {toast && (
         <div className="toast" role="status">

@@ -8,6 +8,7 @@ import {
   FrameContext,
   UiIcon,
 } from "../components/ui";
+import { AdminAiAssistant } from "../components/admin-ai-assistant";
 import { formatDateTime, initials, localDate, money } from "../data/models";
 import { useAdmin } from "../data/store";
 
@@ -20,6 +21,12 @@ export const nav = [
     frame: "30:177",
   },
   { path: "/bookings", label: "Đặt chỗ", icon: "IconTicket", frame: "30:382" },
+  {
+    path: "/lane-camera",
+    label: "Camera làn & Barrier",
+    icon: "IconCar",
+    frame: "30:5",
+  },
   {
     path: "/incidents",
     label: "Báo cáo đỗ sai",
@@ -35,6 +42,12 @@ export const nav = [
   {
     path: "/reports",
     label: "Báo cáo doanh thu",
+    icon: "IconChart",
+    frame: "30:735",
+  },
+  {
+    path: "/cashier",
+    label: "Đối soát ca thu ngân",
     icon: "IconChart",
     frame: "30:735",
   },
@@ -63,39 +76,66 @@ function GlobalSearch() {
   const { data } = useAdmin();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!search) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setSearch("");
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [search]);
   const q = search.toLocaleLowerCase("vi").trim();
-  const hits = q
-    ? [
-        ...firstMatches(data.lots, 3, (l) =>
-          `${l.name} ${l.area}`.toLocaleLowerCase("vi").includes(q),
-        ).map((l) => ({
-          label: `${l.name} (${l.occupied}/${l.capacity})`,
-          kind: "Bãi đỗ",
-          path: "/parking?q=" + encodeURIComponent(l.name),
-        })),
-        ...firstMatches(data.bookings, 3, (b) =>
-          `${b.id} ${b.customer} ${b.plate} ${b.slotCode}`
-            .toLocaleLowerCase("vi")
-            .includes(q),
-        ).map((b) => ({
-          label: `${b.plate} · ${b.customer || "Khách đặt chỗ"}`,
-          kind: "Đặt chỗ",
-          path: "/bookings?q=" + encodeURIComponent(b.plate || b.id),
-        })),
-        ...firstMatches(data.payments, 2, (p) =>
-          `${p.plate} ${p.customerName} ${p.lotName} ${p.id}`
-            .toLocaleLowerCase("vi")
-            .includes(q),
-        ).map((p) => ({
-          label: `${p.plate || p.id.slice(0, 8)} · ${money(p.amount)}`,
-          kind: "Giao dịch",
-          path: "/reports?q=" + encodeURIComponent(p.plate || p.id),
-        })),
-      ]
-    : [];
+  const hits = useMemo(
+    () =>
+      q
+        ? [
+            ...firstMatches(data.lots, 3, (l) =>
+              `${l.name} ${l.area}`.toLocaleLowerCase("vi").includes(q),
+            ).map((l) => ({
+              label: `${l.name} (${l.occupied}/${l.capacity})`,
+              kind: "Bãi đỗ",
+              path: "/parking?q=" + encodeURIComponent(l.name),
+            })),
+            ...firstMatches(data.bookings, 3, (b) =>
+              `${b.id} ${b.customer} ${b.plate} ${b.slotCode}`
+                .toLocaleLowerCase("vi")
+                .includes(q),
+            ).map((b) => ({
+              label: `${b.plate} · ${b.customer || "Khách đặt chỗ"}`,
+              kind: "Đặt chỗ",
+              path: "/bookings?q=" + encodeURIComponent(b.plate || b.id),
+            })),
+            ...firstMatches(data.payments, 2, (p) =>
+              `${p.plate} ${p.customerName} ${p.lotName} ${p.id}`
+                .toLocaleLowerCase("vi")
+                .includes(q),
+            ).map((p) => ({
+              label: `${p.plate || p.id.slice(0, 8)} · ${money(p.amount)}`,
+              kind: "Giao dịch",
+              path: "/reports?q=" + encodeURIComponent(p.plate || p.id),
+            })),
+            ...firstMatches(data.reports, 2, (r) =>
+              `${String(r.plate ?? "")} ${String(r.description ?? "")}`
+                .toLocaleLowerCase("vi")
+                .includes(q),
+            ).map((r) => ({
+              label: `${String(r.plate ?? "Sự cố")} · ${String(r.description ?? "").slice(0, 32)}`,
+              kind: "Sự cố",
+              path: "/incidents?q=" + encodeURIComponent(String(r.plate ?? "")),
+            })),
+          ]
+        : [],
+    [data.lots, data.bookings, data.payments, data.reports, q],
+  );
 
   return (
-    <div className="global-search">
+    <div className="global-search" ref={containerRef}>
       <Asset name="IconSearch" />
       <input
         aria-label="Tìm kiếm toàn hệ thống"
@@ -106,6 +146,16 @@ function GlobalSearch() {
           if (e.key === "Escape") setSearch("");
         }}
       />
+      {search && (
+        <button
+          type="button"
+          className="global-search-clear"
+          aria-label="Xóa tìm kiếm toàn hệ thống"
+          onClick={() => setSearch("")}
+        >
+          ×
+        </button>
+      )}
       {q && (
         <div className="global-results">
           {hits.length ? (
@@ -159,6 +209,7 @@ export function Layout() {
     [help, setHelp] = useState(false),
     [notifications, setNotifications] = useState(false),
     [account, setAccount] = useState(false),
+    [aiOpen, setAiOpen] = useState(false),
     [dark, setDark] = useState(() =>
       document.documentElement.classList.contains("dark"),
     );
@@ -170,15 +221,21 @@ export function Layout() {
   const ownerShortName = ownerName.split(/\s+/).slice(-1)[0] || "Quản trị";
 
   const today = localDate();
-  const pendingCheckinCount = data.bookings.filter(
-    (b) => b.status === "Đã xác nhận",
-  ).length;
-  const activeParked = data.bookings.filter((b) => b.status === "Đang sử dụng");
-  const nowMs = Date.now();
-  const overdueCount = activeParked.filter((b) => {
-    const endMs = b.endsAt ? new Date(b.endsAt).getTime() : NaN;
-    return !Number.isNaN(endMs) && endMs < nowMs;
-  }).length;
+  const { pendingCheckinCount, activeParked, overdueCount } = useMemo(() => {
+    let pending = 0;
+    let overdue = 0;
+    const parked: typeof data.bookings = [];
+    const nowMs = Date.now();
+    for (const b of data.bookings) {
+      if (b.status === "Đã xác nhận") pending++;
+      else if (b.status === "Đang sử dụng") {
+        parked.push(b);
+        const endMs = b.endsAt ? new Date(b.endsAt).getTime() : NaN;
+        if (!Number.isNaN(endMs) && endMs < nowMs) overdue++;
+      }
+    }
+    return { pendingCheckinCount: pending, activeParked: parked, overdueCount: overdue };
+  }, [data.bookings]);
   const todayRevenue = useMemo(
     () =>
       data.payments
@@ -186,7 +243,10 @@ export function Layout() {
         .reduce((sum, p) => sum + p.amount, 0),
     [data.payments, today],
   );
-  const unreadDbNotifications = data.notifications.filter((n) => !n.read);
+  const unreadDbNotifications = useMemo(
+    () => data.notifications.filter((n) => !n.read),
+    [data.notifications],
+  );
   const hasUnreadAlerts = unreadDbNotifications.length > 0 || overdueCount > 0;
 
   return (
@@ -268,6 +328,15 @@ export function Layout() {
             </button>
             <GlobalSearch />
             <div className="topbar-actions">
+              <button
+                type="button"
+                className="ai-trigger-btn"
+                aria-label="Mở trợ lý AI quản trị"
+                onClick={() => setAiOpen(true)}
+              >
+                <UiIcon name="sparkles" size={16} />
+                <span>Trợ lý AI</span>
+              </button>
               <span
                 className={`demo-label ${online ? "is-online" : "is-offline"}`}
                 title={
@@ -309,10 +378,14 @@ export function Layout() {
                   const next =
                     document.documentElement.classList.toggle("dark");
                   setDark(next);
-                  localStorage.setItem(
-                    "smartpark-theme",
-                    next ? "dark" : "light",
-                  );
+                  try {
+                    localStorage.setItem(
+                      "smartpark-theme",
+                      next ? "dark" : "light",
+                    );
+                  } catch {
+                    /* Ignore storage quota/privacy restrictions. */
+                  }
                 }}
               >
                 <UiIcon name={dark ? "sun" : "moon"} size={17} />
@@ -348,6 +421,8 @@ export function Layout() {
             <Outlet key={pathname + routeSearch} />
           </main>
         </div>
+
+        <AdminAiAssistant open={aiOpen} onClose={() => setAiOpen(false)} />
 
         {help && (
           <Dialog

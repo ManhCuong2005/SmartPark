@@ -14,7 +14,7 @@ import {
   SearchField,
 } from "../components/ui";
 import { useAdmin, exportCsv } from "../data/store";
-import { formatDateTime, formatDuration, money } from "../data/models";
+import { formatDate, formatDateTime, formatDuration, money } from "../data/models";
 import type { Booking } from "../data/models";
 
 export function BookingsPage() {
@@ -27,6 +27,10 @@ export function BookingsPage() {
   const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<Booking | null>(null);
   const [busy, setBusy] = useState(false);
+  const lotMap = useMemo(
+    () => new Map(data.lots.map((l) => [l.id, l.name])),
+    [data.lots],
+  );
 
   const q = query.toLocaleLowerCase("vi").trim();
   const rows = useMemo(
@@ -262,15 +266,13 @@ export function BookingsPage() {
                     </small>
                   </td>
                   <td>
-                    <span>
-                      {data.lots.find((l) => l.id === b.lotId)?.name ?? "—"}
-                    </span>
+                    <span>{lotMap.get(b.lotId) ?? "—"}</span>
                     {b.slotCode && (
                       <small className="cell-sub">Ô {b.slotCode}</small>
                     )}
                   </td>
                   <td>
-                    <span>{b.date}</span>
+                    <span>{formatDate(b.date)}</span>
                     <small className="cell-sub">
                       {b.start}–{b.end}
                     </small>
@@ -411,14 +413,14 @@ export function BookingsPage() {
             <div>
               <dt>Bãi đỗ & vị trí</dt>
               <dd>
-                {data.lots.find((l) => l.id === detail.lotId)?.name ?? "—"}{" "}
+                {lotMap.get(detail.lotId) ?? "—"}{" "}
                 {detail.slotCode ? `· Ô ${detail.slotCode}` : ""}
               </dd>
             </div>
             <div>
               <dt>Khung giờ đặt</dt>
               <dd>
-                {detail.date} · {detail.start} – {detail.end}
+                {formatDate(detail.date)} · {detail.start} – {detail.end}
               </dd>
             </div>
             <div>

@@ -128,9 +128,10 @@ class ProfileScreen extends StatelessWidget {
                       title: const Text('Giao diện tối'),
                       value: Theme.of(context).brightness == Brightness.dark,
                       onChanged:
-                          (dark) =>
-                              ref.read(themeModeProvider.notifier).state =
-                                  dark ? ThemeMode.dark : ThemeMode.light,
+                          (dark) => setAppThemeMode(
+                            ref,
+                            dark ? ThemeMode.dark : ThemeMode.light,
+                          ),
                     ),
               ),
               TextButton(

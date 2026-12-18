@@ -5,6 +5,7 @@ import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
 import '../tickets/booking_history_data.dart';
 import '../../../shared/widgets/parking_banner.dart';
+import 'smart_parking_ai_card.dart';
 
 Widget _filters(int selected, ValueChanged<int> onSelect) => Row(
   children: [
@@ -190,7 +191,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          SmartParkingAiCard(
+            repository: repo,
+            onOpenChat: widget.onOpenChat,
+          ),
+          const SizedBox(height: 14),
           Row(
             children: [
               const Expanded(
@@ -472,11 +478,28 @@ class ParkingListScreen extends StatefulWidget {
 }
 
 class _ParkingListScreenState extends State<ParkingListScreen> {
+  final _search = TextEditingController();
   String query = '';
   int filter = 0;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _resetFilters() {
+    _search.clear();
+    setState(() {
+      query = '';
+      filter = 0;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final search = query.toLowerCase();
+    final search = query.trim().toLowerCase();
+    final hasFilters = search.isNotEmpty || filter != 0;
     final lots = widget.repository.lots;
     if (search.isNotEmpty) {
       lots.removeWhere(
@@ -525,22 +548,48 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
               ],
             ),
             const SizedBox(height: 12),
+            SmartParkingAiCard(repository: widget.repository, compact: true),
+            const SizedBox(height: 12),
             TextField(
+              controller: _search,
               onChanged: (v) => setState(() => query = v),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'Tìm theo tên hoặc khu vực',
-                prefixIcon: Icon(Icons.search_rounded),
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon:
+                    query.isEmpty
+                        ? null
+                        : IconButton(
+                          tooltip: 'Xóa tìm kiếm',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => query = '');
+                          },
+                        ),
               ),
             ),
             const SizedBox(height: 16),
             _filters(filter, (value) => setState(() => filter = value)),
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Txt(
-                lots.isEmpty
-                    ? 'Không tìm thấy bãi đỗ. Hãy thử địa điểm khác.'
-                    : '${lots.length} bãi đỗ phù hợp',
-                color: ParkColors.muted,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Txt(
+                      lots.isEmpty
+                          ? 'Không tìm thấy bãi đỗ. Hãy thử địa điểm khác.'
+                          : '${lots.length} bãi đỗ phù hợp',
+                      color: ParkColors.muted,
+                    ),
+                  ),
+                  if (hasFilters)
+                    TextButton.icon(
+                      onPressed: _resetFilters,
+                      icon: const Icon(Icons.filter_alt_off_outlined, size: 17),
+                      label: const Text('Xóa bộ lọc'),
+                    ),
+                ],
               ),
             ),
           ],

@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAdmin } from "../data/store";
 import { formatDateTime } from "../data/models";
 import type { Row } from "../data/models";
-import { Button, Panel } from "../components/ui";
+import { Badge, Button, Empty, Panel, SearchField } from "../components/ui";
 
 const labels: Record<string, string> = {
   open: "Mới gửi",
@@ -15,6 +16,10 @@ const labels: Record<string, string> = {
 
 export function IncidentsPage() {
   const { data, command } = useAdmin();
+  const [params] = useSearchParams();
+  const [query, setQuery] = useState(params.get("q") ?? "");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [lotFilter, setLotFilter] = useState("");
   const lotNames = useMemo(
     () => new Map(data.lots.map((l) => [l.id, l.name])),
     [data.lots],
@@ -28,6 +33,33 @@ export function IncidentsPage() {
     }
     return byReport;
   }, [data.reportEvents]);
+
+  const filteredReports = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase("vi");
+    return data.reports.filter((r) => {
+      const st = String(r.status ?? "open");
+      const lotId = String(r.lot_id ?? "");
+      if (statusFilter === "active" && ["resolved", "rejected"].includes(st)) {
+        return false;
+      }
+      if (
+        statusFilter !== "all" &&
+        statusFilter !== "active" &&
+        st !== statusFilter
+      ) {
+        return false;
+      }
+      if (lotFilter && lotId !== lotFilter) return false;
+      if (!q) return true;
+      const lotName = lotNames.get(lotId) ?? "";
+      return `${String(r.plate ?? "")} ${String(r.description ?? "")} ${lotName}`
+        .toLocaleLowerCase("vi")
+        .includes(q);
+    });
+  }, [data.reports, lotFilter, lotNames, query, statusFilter]);
+
+  const hasFilters = Boolean(query.trim() || statusFilter !== "all" || lotFilter);
+
   const [busy, setBusy] = useState(false);
   const attempts = useRef(new Map<string, string>());
   async function act(r: Row, kind: string, extra: Row = {}) {
@@ -60,71 +92,166 @@ export function IncidentsPage() {
           </p>
         </div>
       </div>
-      {!data.reports.length && (
-        <Panel>
+
+      <Panel className="incident-filter-panel">
+        <div className="filters">
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm biển số, mô tả, bãi đỗ..."
+          />
+          <select
+            aria-label="Lọc trạng thái báo cáo"
+            className="select"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="all">Tất cả trạng thái</option>
+            <option value="active">Đang mở / chưa xong</option>
+            <option value="open">Mới gửi</option>
+            <option value="move_requested">Đã yêu cầu di chuyển</option>
+            <option value="in_progress">Đang xử lý</option>
+            <option value="resolved">Đã giải quyết</option>
+            <option value="rejected">Đã từ chối</option>
+          </select>
+          <select
+            aria-label="Lọc bãi báo cáo"
+            className="select"
+            value={lotFilter}
+            onChange={(e) => setLotFilter(e.target.value)}
+          >
+            <option value="">Tất cả bãi đỗ</option>
+            {data.lots.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          {hasFilters && (
+            <Button
+              secondary
+              onClick={() => {
+                setQuery("");
+                setStatusFilter("all");
+                setLotFilter("");
+              }}
+            >
+              Xóa bộ lọc
+            </Button>
+          )}
+        </div>
+      </Panel>
+
+      {!data.reports.length ? (
+        <Panel className="incident-panel">
           <p>Chưa có báo cáo.</p>
         </Panel>
-      )}
-      {data.reports.map((r) => (
-        <Panel key={String(r.id)} className="incident-panel">
-          <h2>
-            {String(r.plate)} · {labels[String(r.status)]}
-          </h2>
-          <p>
-            {lotNames.get(r.lot_id as string)} ·{" "}
-            {formatDateTime(String(r.created_at))}
-          </p>
-          <p>{String(r.description)}</p>
-          {!["resolved", "rejected"].includes(String(r.status)) && (
-            <div className="report-actions">
-              <Button
-                disabled={busy}
-                onClick={() => void act(r, "report.request_move")}
-              >
-                Yêu cầu chủ xe di chuyển
-              </Button>
+      ) : !filteredReports.length ? (
+        <Panel className="incident-panel">
+          <Empty
+            message="Không có báo cáo phù hợp bộ lọc."
+            hint="Thử xóa từ khóa hoặc chọn lại trạng thái."
+            action={
               <Button
                 secondary
-                disabled={busy}
-                onClick={() =>
-                  void act(r, "report.progress", { status: "in_progress" })
-                }
+                onClick={() => {
+                  setQuery("");
+                  setStatusFilter("all");
+                  setLotFilter("");
+                }}
               >
-                Bắt đầu xử lý
+                Xóa bộ lọc
               </Button>
-              <Button
-                secondary
-                disabled={busy}
-                onClick={() =>
-                  void act(r, "report.progress", { status: "resolved" })
-                }
-              >
-                Đã giải quyết
-              </Button>
-              <Button
-                secondary
-                disabled={busy}
-                onClick={() =>
-                  void act(r, "report.progress", { status: "rejected" })
-                }
-              >
-                Từ chối báo cáo
-              </Button>
-            </div>
-          )}
-          <details>
-            <summary>Lịch sử xử lý</summary>
-            <ol>
-              {(events.get(r.id) ?? []).map((e) => (
-                <li key={String(e.id)}>
-                  {formatDateTime(String(e.created_at))} ·{" "}
-                  {labels[String(e.status)]} {String(e.note ?? "")}
-                </li>
-              ))}
-            </ol>
-          </details>
+            }
+          />
         </Panel>
-      ))}
+      ) : null}
+
+      {filteredReports.map((r) => {
+        const statusKey = String(r.status ?? "open");
+        const statusLabel = labels[statusKey] ?? statusKey;
+        const description =
+          r.description == null || String(r.description).trim() === ""
+            ? "Không có mô tả chi tiết."
+            : String(r.description);
+        return (
+          <Panel key={String(r.id)} className="incident-panel">
+            <div className="incident-panel-top">
+              <h2>
+                {String(r.plate ?? "—")} · {statusLabel}
+              </h2>
+              <Badge
+                tone={
+                  statusKey === "resolved"
+                    ? "green"
+                    : statusKey === "rejected"
+                      ? "gray"
+                      : "amber"
+                }
+              >
+                {statusLabel}
+              </Badge>
+            </div>
+            <p>
+              {lotNames.get(r.lot_id as string) ?? "Bãi đỗ"} ·{" "}
+              {formatDateTime(String(r.created_at ?? ""))}
+            </p>
+            <p>{description}</p>
+            {!["resolved", "rejected"].includes(statusKey) && (
+              <div className="report-actions">
+                <Button
+                  disabled={busy}
+                  onClick={() => void act(r, "report.request_move")}
+                >
+                  Yêu cầu chủ xe di chuyển
+                </Button>
+                <Button
+                  secondary
+                  disabled={busy}
+                  onClick={() =>
+                    void act(r, "report.progress", { status: "in_progress" })
+                  }
+                >
+                  Bắt đầu xử lý
+                </Button>
+                <Button
+                  secondary
+                  disabled={busy}
+                  onClick={() =>
+                    void act(r, "report.progress", { status: "resolved" })
+                  }
+                >
+                  Đã giải quyết
+                </Button>
+                <Button
+                  secondary
+                  disabled={busy}
+                  onClick={() =>
+                    void act(r, "report.progress", { status: "rejected" })
+                  }
+                >
+                  Từ chối báo cáo
+                </Button>
+              </div>
+            )}
+            <details>
+              <summary>Lịch sử xử lý</summary>
+              <ol>
+                {(events.get(r.id) ?? []).map((e) => {
+                  const evStatus = String(e.status ?? "");
+                  return (
+                    <li key={String(e.id)}>
+                      {formatDateTime(String(e.created_at ?? ""))} ·{" "}
+                      {labels[evStatus] ?? evStatus}{" "}
+                      {e.note ? String(e.note) : ""}
+                    </li>
+                  );
+                })}
+              </ol>
+            </details>
+          </Panel>
+        );
+      })}
     </>
   );
 }
