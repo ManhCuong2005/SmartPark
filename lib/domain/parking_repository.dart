@@ -8,6 +8,7 @@ abstract interface class ParkingRepository {
   Future<void> signIn(String email, String password);
   Future<void> signOut();
   Future<void> resetPassword(String email);
+  Future<void> resendConfirmationEmail(String email);
   Future<ParkingSnapshot?> cachedSnapshot();
   Future<ParkingSnapshot> refresh();
   Future<ReservationAvailability> availability(
@@ -17,6 +18,7 @@ abstract interface class ParkingRepository {
     String? vehicleId,
   });
   Future<Json> execute(String id, String kind, Json payload);
+  Future<Json> reportIncident(String lotId, String? bookingId, String category, String description);
   Future<void> enqueue(PendingOperation operation);
   Future<List<PendingOperation>> pending();
 

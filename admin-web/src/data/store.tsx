@@ -9,8 +9,14 @@ import {
 import type { ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
+<<<<<<< HEAD
 import { emptyData, formatTime, localDate, statusLabels } from "./models";
 import type { AdminData, AdminNotification, Row, VehicleKind } from "./models";
+=======
+import { authErrorMessage, isAuthError } from "./auth-error";
+import { emptyData, localDate, statusLabels } from "./models";
+import type { AdminData, Row } from "./models";
+>>>>>>> origin/main
 import { AdminLogin } from "../components/admin-auth";
 
 type Store = {
@@ -165,6 +171,7 @@ function normalize(raw: Record<string, Row[]>, userId: string): AdminData {
       return {
         id: String(p.id),
         bookingId: String(p.booking_id),
+<<<<<<< HEAD
         amount: Number(p.amount ?? 0),
         method: String(p.method ?? "cash"),
         paidAt: String(p.paid_at ?? ""),
@@ -217,6 +224,28 @@ function normalize(raw: Record<string, Row[]>, userId: string): AdminData {
     payments,
     vehicles,
     notifications,
+=======
+        amount: Number(p.amount),
+        paidAt: String(p.paid_at),
+      })),
+    slots: slots.map((s) => ({
+      id: String(s.id),
+      lotId: String(s.lot_id),
+      code: String(s.code),
+      enabled: s.enabled === true,
+      occupied: s.occupied === true,
+    })),
+    vehicles: (raw.vehicles ?? []).filter((v) =>
+      bookings.some((b) => b.vehicle_id === v.id),
+    ),
+    incidents: (raw.incidents ?? []).filter((i) => ids.has(i.lot_id)).map((i) => ({
+      id: String(i.id), lotId: String(i.lot_id),
+      reporter: String(profiles.find((p) => p.id === i.reporter_id)?.name ?? "Nhân viên"),
+      bookingId: i.booking_id == null ? null : String(i.booking_id), category: String(i.category),
+      description: String(i.description), status: i.status as "open" | "in_progress" | "resolved",
+      resolution: String(i.resolution ?? ""), createdAt: String(i.created_at), updatedAt: String(i.updated_at),
+    })),
+>>>>>>> origin/main
   };
 }
 
@@ -326,6 +355,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       "vehicles",
       "payments",
       "notifications",
+      "incident_reports",
     ]) {
       channel.on(
         "postgres_changes",
@@ -364,7 +394,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   async function signOut() {
     const { error } = await supabase.auth.signOut({ scope: "local" });
-    if (error) setToast(error.message);
+    if (error) setToast(authErrorMessage(error, "signOut"));
   }
 
   if (recovery && session)
@@ -385,7 +415,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
               setNewPassword("");
               setToast("Đã đổi mật khẩu. Có thể đăng nhập lại trong app.");
             } catch (e) {
-              setToast(message(e));
+              setToast(authErrorMessage(e, "passwordUpdate"));
             } finally {
               setBusy(false);
             }
@@ -426,6 +456,13 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         }}
         onResetPassword={async (email) => {
           const { error } = await supabase.auth.resetPasswordForEmail(email);
+          if (error) throw error;
+        }}
+        onResendConfirmation={async (email) => {
+          const { error } = await supabase.auth.resend({
+            type: "signup",
+            email,
+          });
           if (error) throw error;
         }}
       />
@@ -476,6 +513,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 }
 
 function message(e: unknown) {
+  if (isAuthError(e)) return authErrorMessage(e);
   const text =
     e && typeof e === "object" && "message" in e
       ? String(e.message)

@@ -11,9 +11,15 @@ Trong SQL Editor của project phát triển SmartPark, chạy theo thứ tự:
 2. `supabase/migrations/202610280002_reservation_hardening.sql` bổ sung chống một
    phương tiện đặt nhiều vị trí trong cùng khoảng giờ và phát tín hiệu cập nhật
    chỗ trống công khai mà không lộ thông tin vé của khách khác.
+<<<<<<< HEAD
 3. `supabase/migrations/202610290003_staff_permissions.sql` cập nhật RPC cấp quyền
    nhân viên: chỉ chủ bãi được phân công tại bãi của mình, yêu cầu email đã xác
    nhận khi cấp quyền; thu hồi phân công cuối cùng trả tài khoản staff về customer.
+=======
+3. `supabase/migrations/202610280003_fix_booking_flow_and_availability.sql` khắc phục
+   lỗi kiểm tra bận theo khoảng thời gian thực tế cho phép đặt chỗ trước tương lai,
+   và cho phép nhân viên check-in linh hoạt khi khách đến muộn sau giờ ends_at.
+>>>>>>> origin/main
 
 4. `supabase/migrations/202610290004_deadlines_and_push.sql` bổ sung hạn vé,
    nhắc lấy xe và hàng đợi push (đã có trong project hiện tại).

@@ -80,6 +80,7 @@ export type Payment = {
   hourlyRate: number;
   freeMinutes: number;
 };
+<<<<<<< HEAD
 
 export type VehicleInfo = {
   id: string;
@@ -99,6 +100,9 @@ export type AdminNotification = {
   bookingId: string | null;
 };
 
+=======
+export type Incident = { id: string; lotId: string; reporter: string; bookingId: string | null; category: string; description: string; status: "open" | "in_progress" | "resolved"; resolution: string; createdAt: string; updatedAt: string };
+>>>>>>> origin/main
 export type AdminData = {
   reports: Row[];
   reportEvents: Row[];
@@ -106,8 +110,14 @@ export type AdminData = {
   bookings: Booking[];
   pricing: Record<string, Pricing>;
   payments: Payment[];
+<<<<<<< HEAD
   vehicles: VehicleInfo[];
   notifications: AdminNotification[];
+=======
+  slots: Slot[];
+  vehicles: Row[];
+  incidents: Incident[];
+>>>>>>> origin/main
 };
 
 export const emptyData: AdminData = {
@@ -118,7 +128,11 @@ export const emptyData: AdminData = {
   pricing: {},
   payments: [],
   vehicles: [],
+<<<<<<< HEAD
   notifications: [],
+=======
+  incidents: [],
+>>>>>>> origin/main
 };
 
 const currency = new Intl.NumberFormat("vi-VN");

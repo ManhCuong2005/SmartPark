@@ -571,8 +571,13 @@ class ParkingDetailScreen extends StatelessWidget {
     return ParkPage(
       bottom: BottomAction(
         child: ParkButton(
+<<<<<<< HEAD
           'Đặt chỗ đỗ xe',
           onPressed: () => startParkingBooking(context, repository),
+=======
+          'Đặt chỗ ngay',
+          onPressed: () => Navigator.pushNamed(context, '/booking/time'),
+>>>>>>> origin/main
         ),
       ),
       child: Column(
