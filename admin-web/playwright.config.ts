@@ -1,4 +1,5 @@
-﻿import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:5173";
 export default defineConfig({
   testDir: "./tests",
   timeout: 30000,
@@ -6,7 +7,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL,
     channel: process.env.CI ? undefined : "chrome",
     headless: true,
     viewport: { width: 1440, height: 900 },
@@ -14,7 +15,7 @@ export default defineConfig({
   },
   webServer: {
     command: process.platform === "win32" ? "npm.cmd run dev" : "npm run dev",
-    url: "http://127.0.0.1:5173",
+    url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 30000,
   },

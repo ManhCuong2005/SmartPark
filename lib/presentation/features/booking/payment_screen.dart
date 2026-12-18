@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../app/providers.dart';
+import '../../../core/format/vi_date_format.dart';
 import '../../../domain/parking_rules.dart';
+import '../../../domain/vietqr_service.dart';
 import '../../../shared/widgets/park_widgets.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/parking_banner.dart';
@@ -67,6 +69,9 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     super.initState();
     _actor = widget.repository.userId;
     if (_inChat) _confirmedTerms = _terms;
+    if (VietQrHelper.validateAmount(_amount) != null) {
+      _method = 'wallet';
+    }
     _lifecycle = AppLifecycleListener(
       onResume: () {
         if (_orderCode != null && !_finished) _run(_check);
@@ -133,6 +138,12 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   }
 
   Future<void> _pay() async {
+    if (_method == 'qr') {
+      final qrError = VietQrHelper.validateAmount(_amount);
+      if (qrError != null) {
+        throw ParkFailure(qrError, code: 'QR_AMOUNT_UNSUPPORTED');
+      }
+    }
     if (_inChat && _confirmedTerms != _terms) {
       throw const ParkFailure(
         'Thông tin hoặc phí đã thay đổi. Hãy quay lại chat và kiểm tra lại.',
@@ -268,10 +279,17 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   @override
   Widget build(BuildContext context) {
     final pending = _orderCode != null;
+    final qrError = VietQrHelper.validateAmount(_amount);
+    final qrDisabled = qrError != null;
+    final effectiveMethod =
+        qrDisabled && _method == 'qr' ? 'wallet' : _method;
     final insufficient =
-        (_method == 'wallet' || _method == 'later') &&
+        (effectiveMethod == 'wallet' || effectiveMethod == 'later') &&
         (_balance == null ||
-            (_method == 'later' ? _balance! <= 100000 : _balance! < _amount));
+            (effectiveMethod == 'later'
+                ? _balance! <= 100000
+                : _balance! < _amount));
+    final blockPay = !pending && (insufficient || (effectiveMethod == 'qr' && qrDisabled));
     return PopScope(
       canPop: !_busy,
       child: ParkPage(
@@ -289,7 +307,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     : 'Xác nhận đặt chỗ · Trả khi xe ra')
                 : 'Thanh toán ${money(_amount)}',
             onPressed:
-                _busy || (!pending && insufficient)
+                _busy || blockPay
                     ? null
                     : () {
                       if (_fundedFailure) {
@@ -329,7 +347,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     BookingNote(
                       _inChat
                           ? widget.chatSummary!
-                          : 'Giờ ra mới: ${displayDate(widget.newEnd!)} ${clock(TimeOfDay.fromDateTime(widget.newEnd!))}',
+                          : 'Giờ ra mới: ${formatViDateTime(widget.newEnd!)}',
                     ),
                   ],
                   const SizedBox(height: 18),
@@ -340,11 +358,19 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                       weight: FontWeight.w700,
                     ),
                     const SizedBox(height: 12),
-                    _option(
-                      'qr',
-                      Icons.qr_code_rounded,
-                      'Chuyển khoản QR',
-                      'Thanh toán an toàn qua payOS',
+                    Opacity(
+                      opacity: qrDisabled ? 0.55 : 1,
+                      child: IgnorePointer(
+                        ignoring: qrDisabled,
+                        child: _option(
+                          'qr',
+                          Icons.qr_code_rounded,
+                          'Chuyển khoản QR',
+                          qrDisabled
+                              ? qrError
+                              : 'Thanh toán an toàn qua payOS',
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     _option(
@@ -385,16 +411,16 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                       ),
                   ] else ...[
                     if (!_fundedFailure)
-                      const ParkCard(
+                      ParkCard(
                         child: ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: Icon(
                             Icons.qr_code_rounded,
                             size: 36,
-                            color: ParkColors.blue,
+                            color: Theme.of(context).colorScheme.primary,
                           ),
-                          title: Text('Đang chờ xác nhận thanh toán'),
-                          subtitle: Text(
+                          title: const Text('Đang chờ xác nhận thanh toán'),
+                          subtitle: const Text(
                             'Sau khi chuyển khoản, quay lại đây để xem kết quả.',
                           ),
                         ),

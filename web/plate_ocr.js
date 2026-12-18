@@ -82,10 +82,11 @@
       }
       const regionWidth = right - left + 1, regionHeight = bottom - top + 1;
       const ratio = regionWidth / regionHeight, fill = tail / (regionWidth * regionHeight);
-      if (regionWidth < width * .17 || regionHeight < height * .08 ||
-          ratio < 1.05 || ratio > 7 || fill < .35 ||
+      if (regionWidth < width * .14 || regionHeight < height * .08 ||
+          ratio < .78 || ratio > 7.5 || fill < .30 ||
           (regionWidth > width * .96 && regionHeight > height * .96)) continue;
-      const slope = plateSlope(queue, tail, width, left, regionWidth, regionHeight);
+      let slope = plateSlope(queue, tail, width, left, regionWidth, regionHeight);
+      if (!slope) slope = pcaSlope(queue, tail, width);
       const side = ratio < 2.2 ? plateSlope(queue, tail, width, top, regionHeight, regionWidth, true) : 0;
       const padX = -regionWidth * .01, padY = -regionHeight * .01;
       regions.push({left: Math.max(0, (left - padX) / width), top: Math.max(0, (top - padY) / height),
@@ -94,6 +95,36 @@
     }
     // shortcut: bright-region proposals need calibration for plates merged into a bright car body; OCR falls back to the guide.
     return regions.sort((a, b) => b.area - a.area).slice(0, 4);
+  }
+
+  // Fallback orientation via 2nd central moments (PCA) when a plate is tilted > 18°
+  // or partially overlapped at an edge (hand/bumper/glare).
+  function pcaSlope(queue, count, stride) {
+    if (count < 80) return 0;
+    let mx = 0, my = 0;
+    const step = count > 2000 ? Math.floor(count / 2000) : 1;
+    let n = 0;
+    for (let i = 0; i < count; i += step) {
+      const idx = queue[i];
+      mx += idx % stride;
+      my += Math.floor(idx / stride);
+      n++;
+    }
+    mx /= n; my /= n;
+    let m20 = 0, m02 = 0, m11 = 0;
+    for (let i = 0; i < count; i += step) {
+      const idx = queue[i];
+      const dx = (idx % stride) - mx, dy = Math.floor(idx / stride) - my;
+      m20 += dx * dx; m02 += dy * dy; m11 += dx * dy;
+    }
+    const diff = m20 - m02;
+    const disc = Math.sqrt(diff * diff + 4 * m11 * m11);
+    const l1 = (m20 + m02 + disc) / 2, l2 = Math.max(1e-6, (m20 + m02 - disc) / 2);
+    // Need a somewhat elongated rectangle (car or 2-row motorcycle plate ~1.35:1+)
+    if (l1 / l2 < 1.35) return 0;
+    const angle = 0.5 * Math.atan2(2 * m11, diff);
+    if (Math.abs(angle) < 0.08 || Math.abs(angle) > 0.72) return 0;
+    return Math.tan(angle);
   }
 
   // Fit both horizontal edges to the middle half of a bright component.
@@ -119,8 +150,8 @@
       b += (x - mid) * bottom[x];
     }
     const slope = (a + b) / (2 * variance);
-    if (Math.abs(a - b) / variance > .035 || Math.abs(slope) < .04 ||
-        Math.abs(slope) > .32 || Math.abs(slope) * width > height * .65) return 0;
+    if (Math.abs(a - b) / variance > .08 || Math.abs(slope) < .04 ||
+        Math.abs(slope) > .78 || Math.abs(slope) * width > height * .95) return 0;
     return slope;
   }
 
@@ -151,11 +182,14 @@
     ctx.putImageData(pixels, 0, 0);
   }
 
-  function textLines(data, region) {
+  function textLines(data, region, frame) {
+    const fx = frame?.x ?? .1, fy = frame?.y ?? .25;
+    const fw = frame?.w ?? .8, fh = frame?.h ?? .5;
+    const minConf = frame?.fullFrame ? 40 : 70;
     const lines = [];
     for (const block of data.blocks ?? []) for (const paragraph of block.paragraphs ?? []) {
       for (const line of paragraph.lines ?? []) {
-        if (line.confidence < 70) continue;
+        if (line.confidence < minConf) continue;
         const b = line.bbox;
         const cx = region.width / 2, cy = region.height / 2;
         const dx = (b.x0 + b.x1) / 2 - cx, dy = (b.y0 + b.y1) / 2 - cy;
@@ -163,26 +197,43 @@
         const y = cy + dy * region.cos + dx * region.sin;
         const w = ((b.x1 - b.x0) * region.cos + (b.y1 - b.y0) * Math.abs(region.sin)) / 2;
         const h = ((b.y1 - b.y0) * region.cos + (b.x1 - b.x0) * Math.abs(region.sin)) / 2;
-        const xScale = (region.right - region.left) * .8 / region.width;
-        const yScale = (region.bottom - region.top) * .5 / region.height;
+        const xScale = (region.right - region.left) * fw / region.width;
+        const yScale = (region.bottom - region.top) * fh / region.height;
         lines.push({text: line.text,
           characterHeight: (b.y1 - b.y0) * yScale,
-          left: .1 + region.left * .8 + (x - w) * xScale,
-          top: .25 + region.top * .5 + (y - h) * yScale,
-          right: .1 + region.left * .8 + (x + w) * xScale,
-          bottom: .25 + region.top * .5 + (y + h) * yScale});
+          left: fx + region.left * fw + (x - w) * xScale,
+          top: fy + region.top * fh + (y - h) * yScale,
+          right: fx + region.left * fw + (x + w) * xScale,
+          bottom: fy + region.top * fh + (y + h) * yScale});
       }
     }
     return lines;
   }
 
+  function repairPlateText(raw) {
+    const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (/^\d{2}[A-Z]{1,2}\d{4,6}$/.test(clean)) return clean;
+    if (clean.length < 7 || clean.length > 10) return clean;
+    const toDigit = {O:'0',Q:'0',D:'0',I:'1',L:'1',Z:'2',S:'5',G:'6',B:'8'};
+    const toLetter = {'0':'O','1':'I','2':'Z','5':'S','6':'G','8':'B'};
+    const c = clean.split('');
+    c[0] = toDigit[c[0]] ?? c[0];
+    c[1] = toDigit[c[1]] ?? c[1];
+    c[2] = toLetter[c[2]] ?? c[2];
+    const tailStart = c.length >= 9 ? 4 : 3;
+    for (let i = tailStart; i < c.length; i++) c[i] = toDigit[c[i]] ?? c[i];
+    return c.join('');
+  }
+
   function hasPlateText(lines) {
-    return /\d{2}[A-Z]{1,2}\d{4,6}/.test(lines.map(line => line.text).join('').replace(/[^A-Z0-9]/g, ''));
+    const joined = lines.map(line => line.text).join('').replace(/[^A-Z0-9]/g, '');
+    if (/\d{2}[A-Z]{1,2}\d{4,6}/.test(joined)) return true;
+    return /^\d{2}[A-Z]{1,2}\d{4,6}$/.test(repairPlateText(joined));
   }
 
   // Motorcycle plates use tall, narrow lettering. Trim the frame and read each
   // row separately, then map its box back into the original camera coordinates.
-  async function readRows(canvas, coordinates, slant) {
+  async function readRows(canvas, coordinates, slant, frame) {
     const {width, height} = canvas;
     const row = document.createElement('canvas');
     const targetW = 220, targetH = 50;
@@ -209,7 +260,7 @@
           for (const k of ['y0', 'y1']) b[k] = y + (b[k] - 14) * h / targetH;
         }
       }
-      const found = textLines(data, coordinates);
+      const found = textLines(data, coordinates, frame);
       if (found.length !== 1) return [];
       const text = found[0].text.replace(/[-.\s]/g, '');
       if (!(i === 0 ? /^\d{2}[A-Z]{1,2}\d?$/ : /^\d{4,5}$/).test(text)) return [];
@@ -218,7 +269,7 @@
     return lines;
   }
 
-  async function readRegion(source, region, still) {
+  async function readRegion(source, region, still, frame) {
     const canvas = document.createElement('canvas');
     const sourceWidth = source.width * (region.right - region.left);
     const sourceHeight = source.height * (region.bottom - region.top);
@@ -231,9 +282,12 @@
     const angle = Math.atan(region.slope ?? 0);
     const sin = Math.sin(angle), cos = Math.cos(angle);
     if (angle) {
-      // Recover the upright width and height from the tilted bounding box.
-      const w = (contentWidth * cos - contentHeight * Math.abs(sin)) / Math.cos(2 * angle);
-      const h = (contentHeight * cos - contentWidth * Math.abs(sin)) / Math.cos(2 * angle);
+      // Recover the upright width and height safely even for steeper tilt angles (up to ~40°).
+      const cos2 = Math.cos(2 * angle);
+      const rawW = cos2 > 0.25 ? (contentWidth * cos - contentHeight * Math.abs(sin)) / cos2 : contentWidth * 0.92;
+      const rawH = cos2 > 0.25 ? (contentHeight * cos - contentWidth * Math.abs(sin)) / cos2 : contentHeight * 0.92;
+      const w = Math.max(contentWidth * 0.45, Math.min(contentWidth, rawW));
+      const h = Math.max(contentHeight * 0.45, Math.min(contentHeight, rawH));
       ctx.beginPath();
       ctx.rect((canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       ctx.clip();
@@ -248,32 +302,43 @@
     const padY = border / contentHeight * (region.bottom - region.top);
     const coordinates = {sin, cos, left: region.left - padX, top: region.top - padY,
       right: region.right + padX, bottom: region.bottom + padY, width: canvas.width, height: canvas.height};
-    if (still && region.area && sourceWidth / sourceHeight < 2.2) {
-      const rows = await readRows(canvas, coordinates, region.side + region.slope);
+    if ((still || frame?.fullFrame) && region.area && sourceWidth / sourceHeight < 2.2) {
+      const rows = await readRows(canvas, coordinates, region.side + region.slope, frame);
       if (rows.length === 2) return rows;
     }
     await worker.setParameters({tessedit_pageseg_mode: '6'});
     let {data} = await worker.recognize(canvas, {}, {blocks: true});
-    let lines = textLines(data, coordinates);
+    let lines = textLines(data, coordinates, frame);
     if (hasPlateText(lines)) return lines;
     binarize(canvas);
     ({data} = await worker.recognize(canvas, {}, {blocks: true}));
-    lines = textLines(data, coordinates);
+    lines = textLines(data, coordinates, frame);
     if (hasPlateText(lines)) return lines;
     await worker.setParameters({tessedit_pageseg_mode: '11'});
     ({data} = await worker.recognize(canvas, {}, {blocks: true}));
-    return textLines(data, coordinates);
+    return textLines(data, coordinates, frame);
   }
 
   // camera_web mirrors its preview with CSS. drawImage(video) already returns
-  // the original pixels. Fall back to the controller JPEG if binding is unclear.
+  // the original pixels. Search both light DOM and flt-platform-view shadow roots.
   const lastFrames = new WeakMap();
-  async function readPreview(label, canvas) {
-    if (!label) return '';
-    const videos = [...document.querySelectorAll('flt-platform-view video')].filter(video => {
+  function collectLiveVideos(root = document, out = []) {
+    for (const video of root.querySelectorAll('video')) {
       const tracks = video.srcObject?.getVideoTracks?.();
-      return tracks?.length === 1 && tracks[0].readyState === 'live' && tracks[0].label === label;
-    });
+      if (tracks?.some(t => t.readyState === 'live')) out.push(video);
+    }
+    for (const el of root.querySelectorAll('flt-platform-view, *')) {
+      if (el.shadowRoot) collectLiveVideos(el.shadowRoot, out);
+    }
+    return out;
+  }
+
+  async function readPreview(label, canvas, fullFrame = false) {
+    const allLive = collectLiveVideos();
+    let videos = label
+      ? allLive.filter(v => v.srcObject?.getVideoTracks?.().some(t => t.label === label))
+      : allLive;
+    if (videos.length === 0 && allLive.length === 1) videos = allLive;
     if (videos.length !== 1) return '';
     const video = videos[0];
     if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return 'skip';
@@ -281,37 +346,53 @@
     const count = quality && quality.totalVideoFrames - quality.droppedVideoFrames;
     if (count > 0 && lastFrames.get(video) === count) return 'skip';
     lastFrames.set(video, count);
-    return readSource(video, video.videoWidth, video.videoHeight, false, canvas);
+    return readSource(video, video.videoWidth, video.videoHeight, false, canvas, false, fullFrame);
   }
 
-  async function read(bytes, mirrored = false, canvas = document.createElement('canvas'), still = true) {
+  async function read(bytes, mirrored = false, canvas = document.createElement('canvas'), still = true, fullFrame = false) {
     await ensureReady();
     const bitmap = await createImageBitmap(new Blob([bytes]));
     try {
-      return await readSource(bitmap, bitmap.width, bitmap.height, mirrored, canvas, still);
+      return await readSource(bitmap, bitmap.width, bitmap.height, mirrored, canvas, still, fullFrame);
     } finally { bitmap.close(); }
   }
 
-  async function readSource(source, width, height, mirrored, canvas, still = false) {
-      const cropWidth = width * .8, cropHeight = height * .5;
-      const scale = Math.min(1, 1600 / cropWidth);
+  async function readSource(source, width, height, mirrored, canvas, still = false, fullFrame = false) {
+      const frame = fullFrame
+        ? {x: 0.02, y: 0.04, w: 0.96, h: 0.92, fullFrame: true}
+        : {x: 0.1, y: 0.25, w: 0.8, h: 0.5, fullFrame: false};
+      const cropWidth = width * frame.w, cropHeight = height * frame.h;
+      const maxW = fullFrame && !still ? 960 : 1600;
+      const scale = Math.min(1, maxW / cropWidth);
       if (canvas.width !== Math.round(cropWidth * scale)) canvas.width = Math.round(cropWidth * scale);
       if (canvas.height !== Math.round(cropHeight * scale)) canvas.height = Math.round(cropHeight * scale);
       const ctx = canvas.getContext('2d', {willReadFrequently: true});
       ctx.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? canvas.width : 0, 0);
-      ctx.drawImage(source, width * .1, height * .25, cropWidth, cropHeight,
+      ctx.drawImage(source, width * frame.x, height * frame.y, cropWidth, cropHeight,
         0, 0, canvas.width, canvas.height);
       const regions = inspectGuide(canvas);
       if (!regions) {
         return JSON.stringify({usable: false, lines: []});
       }
       const lines = [];
-      for (const region of regions) lines.push(...await readRegion(canvas, region, still));
+      const maxRegions = fullFrame && !still ? 2 : regions.length;
+      for (const region of regions.slice(0, maxRegions)) {
+        lines.push(...await readRegion(canvas, region, still, frame));
+        if (fullFrame && hasPlateText(lines)) break;
+      }
       if (!hasPlateText(lines)) {
-        lines.push(...await readRegion(canvas, {left: 0, top: 0, right: 1, bottom: 1}));
+        lines.push(...await readRegion(canvas, {left: 0, top: 0, right: 1, bottom: 1}, still, frame));
       }
       return JSON.stringify({usable: true, lines});
   }
+
+  async function snapshot(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) return new Uint8Array(0);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+    if (!blob) return new Uint8Array(0);
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
   async function close() {
     users = Math.max(0, users - 1);
     try { await ready; } catch (_) { /* Initialization already reported the error. */ }
@@ -321,5 +402,5 @@
     ready = null;
     if (previous) await previous.terminate();
   }
-  globalThis.SmartParkOCR = {prepare, read, readPreview, close};
+  globalThis.SmartParkOCR = {prepare, read, readPreview, snapshot, close};
 })();

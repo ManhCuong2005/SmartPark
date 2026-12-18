@@ -34,14 +34,26 @@
 </head>
 <body>
   <script>
-    // Chrome emulation can change density without firing resize or matchMedia.
+    // Chrome emulation can change density without firing resize; listen via matchMedia
+    // and use a low-overhead fallback only while the tab is visible.
     {
       let ratio = window.devicePixelRatio;
-      setInterval(() => {
+      const notify = () => {
         if (document.hidden || ratio === window.devicePixelRatio) return;
         ratio = window.devicePixelRatio;
         (window.visualViewport || window).dispatchEvent(new Event('resize'));
-      }, 500);
+      };
+      const watchDpr = () => {
+        if (!window.matchMedia) return;
+        const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+        const onChange = () => {
+          notify();
+          watchDpr();
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange, { once: true });
+      };
+      watchDpr();
+      setInterval(notify, 1500);
     }
   </script>
   <script src="plate_ocr.js"></script>

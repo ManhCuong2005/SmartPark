@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/format/vi_date_format.dart';
 import '../../../domain/parking_rules.dart';
 import '../../park_controller.dart';
 import '../../../shared/widgets/park_widgets.dart';
@@ -245,7 +246,7 @@ class _ParkingReportsScreenState extends State<ParkingReportsScreen> {
                                     e['status'] as String,
                               ),
                               subtitle: Text(
-                                '${DateTime.parse(e['created_at'] as String).toLocal()} · ${e['note']}',
+                                '${formatViIsoDateTime(e['created_at'])} · ${e['note'] ?? ''}',
                               ),
                             ),
                           if (repo.canStaff &&

@@ -14,12 +14,16 @@ external JSPromise<JSString> _read(
   JSBoolean mirrored,
   web.HTMLCanvasElement canvas,
   JSBoolean still,
+  JSBoolean fullFrame,
 );
 @JS('SmartParkOCR.readPreview')
 external JSPromise<JSString> _readPreview(
   JSString label,
   web.HTMLCanvasElement canvas,
+  JSBoolean fullFrame,
 );
+@JS('SmartParkOCR.snapshot')
+external JSPromise<JSUint8Array> _snapshot(web.HTMLCanvasElement canvas);
 @JS('SmartParkOCR.close')
 external JSPromise<JSAny?> _close();
 
@@ -46,14 +50,27 @@ class LivePlateReader {
     });
   }
 
-  Future<List<PlateLine>?> readStill(
+  Future<List<PlateLine>> readStill(
     XFile file,
     Uint8List bytes,
-    bool mirrored,
-  ) async {
+    bool mirrored, {
+    bool fullFrame = false,
+  }) async {
     final raw =
-        await _read(bytes.toJS, mirrored.toJS, _guide, true.toJS).toDart;
-    return _lines(raw.toDart);
+        await _read(
+          bytes.toJS,
+          mirrored.toJS,
+          _guide,
+          true.toJS,
+          fullFrame.toJS,
+        ).toDart;
+    return _lines(raw.toDart) ?? const [];
+  }
+
+  Future<Uint8List?> snapshot() async {
+    if (_guide.width == 0 || _guide.height == 0) return null;
+    final bytes = (await _snapshot(_guide).toDart).toDart;
+    return bytes.isEmpty ? null : bytes;
   }
 
   Future<void> releasePhoto(XFile file) async {
@@ -61,11 +78,15 @@ class LivePlateReader {
   }
 
   Future<({bool skipped, List<PlateLine>? lines})> readCamera(
-    CameraController camera,
-  ) async {
+    CameraController camera, {
+    bool fullFrame = false,
+  }) async {
     final raw =
-        (await _readPreview(camera.description.name.toJS, _guide).toDart)
-            .toDart;
+        (await _readPreview(
+          camera.description.name.toJS,
+          _guide,
+          fullFrame.toJS,
+        ).toDart).toDart;
     if (raw == 'skip') return (skipped: true, lines: null);
     if (raw.isEmpty) {
       final file = await camera.takePicture();
@@ -74,7 +95,13 @@ class LivePlateReader {
         final mirrored =
             camera.description.lensDirection != CameraLensDirection.back;
         final jpeg =
-            await _read(bytes.toJS, mirrored.toJS, _guide, false.toJS).toDart;
+            await _read(
+              bytes.toJS,
+              mirrored.toJS,
+              _guide,
+              false.toJS,
+              fullFrame.toJS,
+            ).toDart;
         return (skipped: false, lines: _lines(jpeg.toDart));
       } finally {
         await releasePhoto(file);
@@ -102,8 +129,9 @@ class LivePlateReader {
   Future<List<PlateLine>?> read(
     CameraImage image,
     CameraDescription camera,
-    DeviceOrientation orientation,
-  ) => throw UnsupportedError('Browser scanning uses camera snapshots.');
+    DeviceOrientation orientation, {
+    bool fullFrame = false,
+  }) => throw UnsupportedError('Browser scanning uses camera snapshots.');
   Future<void> close() async {
     if (!_prepared) return;
     _prepared = false;

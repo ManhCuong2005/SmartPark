@@ -137,10 +137,18 @@ class OnboardingScreen extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(30),
               child: LayoutBuilder(
-                builder:
-                    (context, c) => Stack(
+                builder: (context, c) {
+                  final dark = Theme.of(context).brightness == Brightness.dark;
+                  final bg =
+                      dark ? const Color(0xFF162438) : const Color(0xFFE8F0FF);
+                  final road = dark ? const Color(0xFF233652) : Colors.white;
+                  final blockA =
+                      dark ? const Color(0xFF1E3250) : const Color(0xFFC9D8F1);
+                  final blockB =
+                      dark ? const Color(0xFF253C5E) : const Color(0xFFD6E2F4);
+                  return Stack(
                       children: [
-                        Container(color: const Color(0xFFE8F0FF)),
+                        Container(color: bg),
                         const Positioned(
                           right: -40,
                           top: -37,
@@ -153,7 +161,7 @@ class OnboardingScreen extends StatelessWidget {
                           child: Container(
                             height: 37,
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: road,
                               borderRadius: BorderRadius.circular(8),
                             ),
                           ),
@@ -165,7 +173,7 @@ class OnboardingScreen extends StatelessWidget {
                             width: 42,
                             height: 259,
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: road,
                               borderRadius: BorderRadius.circular(9),
                             ),
                           ),
@@ -178,7 +186,7 @@ class OnboardingScreen extends StatelessWidget {
                               width: 55,
                               height: 63,
                               decoration: BoxDecoration(
-                                color: const Color(0xFFC9D8F1),
+                                color: blockA,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                             ),
@@ -190,7 +198,7 @@ class OnboardingScreen extends StatelessWidget {
                               width: 75,
                               height: 76,
                               decoration: BoxDecoration(
-                                color: const Color(0xFFD6E2F4),
+                                color: blockB,
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
@@ -241,7 +249,8 @@ class OnboardingScreen extends StatelessWidget {
                           ),
                         ),
                       ],
-                    ),
+                    );
+                },
               ),
             ),
           ),
@@ -348,7 +357,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                   ),
           suffixIcon:
-              password && !widget.register
+              password
                   ? IconButton(
                     tooltip: obscure ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
                     onPressed: () => setState(() => obscure = !obscure),
@@ -451,7 +460,10 @@ class _AuthScreenState extends State<AuthScreen> {
             else if (!reg)
               Container(
                 height: 188,
-                color: ParkColors.paleBlue,
+                color:
+                    Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF182942)
+                        : ParkColors.paleBlue,
                 child: const Stack(
                   children: [
                     Positioned(

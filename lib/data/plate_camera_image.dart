@@ -92,10 +92,13 @@ PlateCameraImage preparePlateCameraImage(
   CameraImage image,
   int rotation, {
   required bool android,
+  bool fullFrame = false,
 }) {
   final sideways = rotation == 90 || rotation == 270;
-  final width = ((image.width * (sideways ? .5 : .8)).floor() ~/ 2) * 2;
-  final height = ((image.height * (sideways ? .8 : .5)).floor() ~/ 2) * 2;
+  final wFrac = fullFrame ? .96 : (sideways ? .5 : .8);
+  final hFrac = fullFrame ? .92 : (sideways ? .8 : .5);
+  final width = ((image.width * wFrac).floor() ~/ 2) * 2;
+  final height = ((image.height * hFrac).floor() ~/ 2) * 2;
   final left = ((image.width - width) ~/ 4) * 2;
   final top = ((image.height - height) ~/ 4) * 2;
   if (width < 2 ||

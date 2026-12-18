@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../domain/models.dart';
 import '../domain/parking_rules.dart';
+import '../domain/vietqr_service.dart';
 
 class PayosTopupRepository {
   const PayosTopupRepository(this.client);
@@ -17,6 +18,10 @@ class PayosTopupRepository {
       .limit(20);
 
   Future<Uri> create(int amount) async {
+    final amountError = VietQrHelper.validateAmount(amount);
+    if (amountError != null) {
+      throw ParkFailure(amountError, code: 'QR_AMOUNT_UNSUPPORTED');
+    }
     final result = await client.functions.invoke(
       'payos-topup',
       body: {'action': 'create', 'amount': amount},

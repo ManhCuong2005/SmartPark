@@ -52,6 +52,7 @@ class Txt extends StatelessWidget {
           Theme.of(context).brightness == Brightness.dark
               ? switch (color) {
                 ParkColors.ink => Theme.of(context).colorScheme.onSurface,
+                ParkColors.navy => Theme.of(context).colorScheme.onSurface,
                 ParkColors.muted => const Color(0xFFB0C0D4),
                 ParkColors.blue => const Color(0xFF91B9FF),
                 ParkColors.green => const Color(0xFF62DBB6),
@@ -83,9 +84,13 @@ class ParkButton extends StatelessWidget {
         minimumSize: const Size(0, 54),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         backgroundColor:
-            secondary ? Theme.of(context).colorScheme.surface : ParkColors.blue,
+            secondary
+                ? Theme.of(context).colorScheme.surface
+                : Theme.of(context).colorScheme.primary,
         foregroundColor:
-            secondary ? Theme.of(context).colorScheme.primary : Colors.white,
+            secondary
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).colorScheme.onPrimary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side:
@@ -159,7 +164,7 @@ class ParkPage extends StatelessWidget {
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
-        child: ColoredBox(
+        child: Material(
           color:
               Theme.of(context).brightness == Brightness.dark &&
                       (color == ParkColors.light || color == Colors.white)
@@ -281,7 +286,7 @@ class DetailRow extends StatelessWidget {
           ],
         ),
       ),
-      if (!last) const Divider(height: 1, color: ParkColors.line),
+      if (!last) Divider(height: 1, color: Theme.of(context).dividerColor),
     ],
   );
 }
@@ -304,11 +309,16 @@ class Pill extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color:
         color ??
-        (selected ? ParkColors.blue : Theme.of(context).colorScheme.surface),
+        (selected
+            ? Theme.of(context).colorScheme.primary
+            : Theme.of(context).colorScheme.surface),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
       side: BorderSide(
-        color: selected ? ParkColors.blue : Theme.of(context).dividerColor,
+        color:
+            selected
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).dividerColor,
       ),
     ),
     child: InkWell(

@@ -42,10 +42,18 @@ class ReservationAvailability {
 class ParkingSnapshot {
   const ParkingSnapshot(this.data);
   final Json data;
-  List<Json> rows(String name) =>
-      (data[name] as List? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
+  static final Expando<Map<String, List<Json>>> _cache = Expando();
+  List<Json> rows(String name) {
+    final map = _cache[data] ??= <String, List<Json>>{};
+    final cached = map.putIfAbsent(
+      name,
+      () =>
+          (data[name] as List? ?? const [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList(growable: false),
+    );
+    return List<Json>.of(cached);
+  }
   static const empty = ParkingSnapshot({});
 }
 

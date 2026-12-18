@@ -5,8 +5,36 @@ String normalizePlate(String text) =>
 bool isValidPlate(String text) =>
     RegExp(r'^[0-9]{2}[A-Z]{1,2}[0-9]{4,6}$').hasMatch(normalizePlate(text));
 
+String _repairPlateOcr(String raw) {
+  final clean = normalizePlate(raw);
+  if (isValidPlate(clean)) return clean;
+  if (clean.length < 7 || clean.length > 10) return clean;
+  // Never guess a pure-digit number (e.g. phone/date) into a license plate:
+  // require a real letter at series position (index 2).
+  if (!RegExp(r'[A-Z]').hasMatch(clean[2])) return clean;
+  const toDigit = {
+    'O': '0',
+    'Q': '0',
+    'D': '0',
+    'I': '1',
+    'L': '1',
+    'Z': '2',
+    'S': '5',
+    'G': '6',
+    'B': '8',
+  };
+  final chars = clean.split('');
+  chars[0] = toDigit[chars[0]] ?? chars[0];
+  chars[1] = toDigit[chars[1]] ?? chars[1];
+  final tailStart = chars.length >= 9 ? 4 : 3;
+  for (var i = tailStart; i < chars.length; i++) {
+    chars[i] = toDigit[chars[i]] ?? chars[i];
+  }
+  return chars.join();
+}
+
 /// Candidate extraction with improved support for Vietnamese plates (single-line & multi-line).
-List<String> plateCandidates(String text) {
+List<String> plateCandidates(String text, {bool repairOcr = false}) {
   final cleanText = text.replaceAll('\r', '\n');
   final candidates = <String>{};
 
@@ -21,13 +49,33 @@ List<String> plateCandidates(String text) {
   }
 
   // 2. Hỗ trợ biển số xe máy 2 dòng thường gặp (ví dụ: dòng 1 "29-V1", dòng 2 "123.45")
-  final lines = cleanText.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+  final lines =
+      cleanText
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
   for (var i = 0; i < lines.length - 1; i++) {
     final line1 = normalizePlate(lines[i]);
     final line2 = normalizePlate(lines[i + 1]);
     final combined = '$line1$line2';
     if (isValidPlate(combined)) {
       candidates.add(combined);
+    } else if (repairOcr) {
+      final repaired = _repairPlateOcr(combined);
+      if (isValidPlate(repaired)) candidates.add(repaired);
+    }
+  }
+
+  // 3. Nếu bật sửa lỗi OCR cho luồng quét trực tiếp (O/0, I/1, S/5, B/8 ở phần số)
+  if (repairOcr && candidates.isEmpty) {
+    for (final line in lines) {
+      final repairedLine = _repairPlateOcr(line);
+      if (isValidPlate(repairedLine)) candidates.add(repairedLine);
+      for (final token in line.split(RegExp(r'\s+'))) {
+        final repairedToken = _repairPlateOcr(token);
+        if (isValidPlate(repairedToken)) candidates.add(repairedToken);
+      }
     }
   }
 
