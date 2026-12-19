@@ -174,18 +174,19 @@ class _LivePlateCameraState extends State<LivePlateCamera>
         final mirrored =
             kIsWeb &&
             camera.description.lensDirection != CameraLensDirection.back;
-        List<PlateLine>? lines;
         try {
-          lines = await reader.readStill(file, bytes, mirrored);
+          final choices = await reader.readStill(file, bytes, mirrored);
+          return PlatePhoto(bytes, choices, mirrored: mirrored);
         } catch (e) {
           // A valid photo can still be checked manually if OCR fails.
           debugPrint('Lỗi OCR ảnh tĩnh: ${e.runtimeType}');
+          return PlatePhoto(
+            bytes,
+            const [],
+            mirrored: mirrored,
+            ocrFailed: true,
+          );
         }
-        return PlatePhoto(
-          bytes,
-          lines == null ? [] : scanCandidates(lines),
-          mirrored: mirrored,
-        );
       } finally {
         await reader.releasePhoto(file);
       }

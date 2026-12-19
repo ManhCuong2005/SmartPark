@@ -182,13 +182,13 @@
 
   // Motorcycle plates use tall, narrow lettering. Trim the frame and read each
   // row separately, then map its box back into the original camera coordinates.
-  async function readRows(canvas, coordinates, slant) {
+  async function readRows(canvas, coordinates, slant, texts) {
     const {width, height} = canvas;
     const row = document.createElement('canvas');
     const targetW = 220, targetH = 50;
     row.width = targetW + 32; row.height = targetH + 28;
     const ctx = row.getContext('2d', {willReadFrequently: true});
-    const lines = [];
+    const lines = [], rows = [];
     await worker.setParameters({tessedit_pageseg_mode: '7'});
     for (let i = 0; i < 2; i++) {
       const x = width * .075, y = height * (.07 + i * .43);
@@ -200,7 +200,8 @@
       ctx.transform(1, 0, -shear, 1, shear * row.height / 2, 0);
       ctx.drawImage(canvas, x, y, w, h, 16, 14, targetW, targetH);
       ctx.restore();
-      const {data} = await worker.recognize(row, {}, {blocks: true});
+      const {data} = await worker.recognize(row, {}, {text: true, blocks: true});
+      rows.push(data.text.trim());
       for (const block of data.blocks ?? []) for (const p of block.paragraphs ?? []) {
         for (const line of p.lines ?? []) {
           const b = line.bbox;
@@ -210,15 +211,16 @@
         }
       }
       const found = textLines(data, coordinates);
-      if (found.length !== 1) return [];
+      if (found.length !== 1) continue;
       const text = found[0].text.replace(/[-.\s]/g, '');
-      if (!(i === 0 ? /^\d{2}[A-Z]{1,2}\d?$/ : /^\d{4,5}$/).test(text)) return [];
+      if (!(i === 0 ? /^\d{2}[A-Z]{1,2}\d?$/ : /^\d{4,5}$/).test(text)) continue;
       lines.push(found[0]);
     }
+    if (rows.every(Boolean)) texts.add(rows.join('\n'));
     return lines;
   }
 
-  async function readRegion(source, region, still) {
+  async function readRegion(source, region, texts) {
     const canvas = document.createElement('canvas');
     const sourceWidth = source.width * (region.right - region.left);
     const sourceHeight = source.height * (region.bottom - region.top);
@@ -248,21 +250,23 @@
     const padY = border / contentHeight * (region.bottom - region.top);
     const coordinates = {sin, cos, left: region.left - padX, top: region.top - padY,
       right: region.right + padX, bottom: region.bottom + padY, width: canvas.width, height: canvas.height};
-    if (still && region.area && sourceWidth / sourceHeight < 2.2) {
-      const rows = await readRows(canvas, coordinates, region.side + region.slope);
+    if (texts && region.area && sourceWidth / sourceHeight < 2.2) {
+      const rows = await readRows(canvas, coordinates, region.side + region.slope, texts);
       if (rows.length === 2) return rows;
     }
+    async function recognize() {
+      const {data} = await worker.recognize(canvas, {}, {text: true, blocks: true});
+      if (texts && data.text.trim()) texts.add(data.text.trim());
+      return textLines(data, coordinates);
+    }
     await worker.setParameters({tessedit_pageseg_mode: '6'});
-    let {data} = await worker.recognize(canvas, {}, {blocks: true});
-    let lines = textLines(data, coordinates);
+    let lines = await recognize();
     if (hasPlateText(lines)) return lines;
     binarize(canvas);
-    ({data} = await worker.recognize(canvas, {}, {blocks: true}));
-    lines = textLines(data, coordinates);
+    lines = await recognize();
     if (hasPlateText(lines)) return lines;
     await worker.setParameters({tessedit_pageseg_mode: '11'});
-    ({data} = await worker.recognize(canvas, {}, {blocks: true}));
-    return textLines(data, coordinates);
+    return recognize();
   }
 
   // camera_web mirrors its preview with CSS. drawImage(video) already returns
@@ -302,15 +306,36 @@
       ctx.drawImage(source, width * .1, height * .25, cropWidth, cropHeight,
         0, 0, canvas.width, canvas.height);
       const regions = inspectGuide(canvas);
-      if (!regions) {
+      if (!regions && !still) {
         return JSON.stringify({usable: false, lines: []});
       }
+      // Keep attempts separate. A prefix and a suffix from two plates must not mix.
+      const texts = still ? new Set() : null;
       const lines = [];
-      for (const region of regions) lines.push(...await readRegion(canvas, region, still));
-      if (!hasPlateText(lines)) {
-        lines.push(...await readRegion(canvas, {left: 0, top: 0, right: 1, bottom: 1}));
+      for (const region of regions ?? []) lines.push(...await readRegion(canvas, region, texts));
+      const found = () => still
+        ? [...texts].some(text => /^\d{2}[-.]?[A-Z]{1,2}\d?[-.\s]?\d{2,3}\.?\d{2}$/m.test(text)
+          || /^\d{2}-8\d\n\d{3}\.\d{2}$/.test(text))
+        : hasPlateText(lines);
+      if (regions && !found()) {
+        lines.push(...await readRegion(canvas, {left: 0, top: 0, right: 1, bottom: 1}, texts));
       }
-      return JSON.stringify({usable: true, lines});
+      if (still && !found()) {
+        canvas.width = Math.min(2000, width);
+        canvas.height = Math.round(height * canvas.width / width);
+        ctx.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? canvas.width : 0, 0);
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+        // A close-up may have both rows clipped by the preview guide.
+        for (const region of inspectGuide(canvas) ?? []) {
+          await readRegion(canvas, region, texts);
+        }
+        if (!found()) {
+          await worker.setParameters({tessedit_pageseg_mode: '11'});
+          const {data} = await worker.recognize(canvas);
+          if (data.text.trim()) texts.add(data.text.trim());
+        }
+      }
+      return JSON.stringify({usable: !!regions || !!texts?.size, lines, texts: texts ? [...texts] : undefined});
   }
   async function close() {
     users = Math.max(0, users - 1);

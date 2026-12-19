@@ -77,13 +77,31 @@ Future<void> tapLabel(WidgetTester tester, String label) async {
 }
 
 void main() {
+  test('still OCR keeps complete passes and separates uncertain rows', () {
+    expect(photoCandidates(['27-81\n258.88', '27-B1\n258.88']), ['27B125888']);
+    expect(photoCandidates(['75-81\n258.88']), ['75B125888']);
+    expect(photoCandidates(['75-81\n258.88', '75-B\n258.88']), [
+      '75B25888',
+      '75B125888',
+    ]);
+    expect(photoCandidates(['27-B1', '258.88', '27-B1\n8.88']), isEmpty);
+    expect(photoCandidates(['27-81\n25888', '27-81\n258.8']), isEmpty);
+    expect(photoCandidates(['27A-031.03', '75-A\n145.19']), [
+      '27A03103',
+      '75A14519',
+    ]);
+  });
+
   late GateBackend backend;
   final bytes = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   );
   late List<String> choices;
   late int photos;
-  Future<ParkController> mount(WidgetTester tester) async {
+  Future<ParkController> mount(
+    WidgetTester tester, {
+    bool ocrFailed = false,
+  }) async {
     backend = GateBackend();
     choices = ['43A12345'];
     photos = 0;
@@ -104,7 +122,7 @@ void main() {
           repository: state,
           shutter: () async {
             photos++;
-            return PlatePhoto(bytes, choices);
+            return PlatePhoto(bytes, choices, ocrFailed: ocrFailed);
           },
         ),
       ),
@@ -112,6 +130,15 @@ void main() {
     await tester.pumpAndSettle();
     return state;
   }
+
+  testWidgets('OCR errors retain the photo and wait for staff', (tester) async {
+    await mount(tester, ocrFailed: true);
+    choices = [];
+    await tapLabel(tester, 'Chụp biển số');
+    expect(find.textContaining('Bộ đọc biển số gặp lỗi'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(backend.previews, isEmpty);
+  });
 
   Future<void> scan(WidgetTester tester) async {
     await tapLabel(tester, 'Chụp biển số');
@@ -236,10 +263,7 @@ void main() {
     tester,
   ) async {
     await mount(tester);
-    choices = scanCandidates(const [
-      PlateLine('27-B1\n', .41, .41, .58, .54),
-      PlateLine('258.88\n', .40, .545, .60, .68),
-    ]);
+    choices = photoCandidates(['27-81\n258.88', '27-B1\n258.88']);
     await tapLabel(tester, 'Chụp biển số');
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
@@ -21,23 +20,15 @@ class LivePlateReader {
     }
   }
 
-  Future<List<PlateLine>> readStill(
+  Future<List<String>> readStill(
     XFile file,
     Uint8List bytes,
     bool mirrored,
   ) async {
-    final codec = await ui.instantiateImageCodec(bytes);
-    try {
-      final image = (await codec.getNextFrame()).image;
-      final width = image.width, height = image.height;
-      image.dispose();
-      final text = await _recognizer.processImage(
-        InputImage.fromFilePath(file.path),
-      );
-      return _lines(text, width, height);
-    } finally {
-      codec.dispose();
-    }
+    final text = await _recognizer.processImage(
+      InputImage.fromFilePath(file.path),
+    );
+    return photoCandidates([text.text]);
   }
 
   Future<void> releasePhoto(XFile file) async {
@@ -90,19 +81,10 @@ class LivePlateReader {
     final sideways = degrees == 90 || degrees == 270;
     final width = sideways ? cropped.height : cropped.width;
     final height = sideways ? cropped.width : cropped.height;
-    return _lines(recognized, width, height, crop: cropped);
-  }
-
-  List<PlateLine> _lines(
-    RecognizedText recognized,
-    int width,
-    int height, {
-    PlateCameraImage? crop,
-  }) {
     double x(double pixel) =>
-        (crop?.left ?? 0) + pixel / width * (crop?.widthFraction ?? 1);
+        cropped.left + pixel / width * cropped.widthFraction;
     double y(double pixel) =>
-        (crop?.top ?? 0) + pixel / height * (crop?.heightFraction ?? 1);
+        cropped.top + pixel / height * cropped.heightFraction;
     return [
       for (final block in recognized.blocks)
         for (final line in block.lines)

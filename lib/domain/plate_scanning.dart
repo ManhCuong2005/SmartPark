@@ -30,13 +30,50 @@ class PlateLine {
 }
 
 class PlatePhoto {
-  const PlatePhoto(this.bytes, this.choices, {this.mirrored = false});
+  const PlatePhoto(
+    this.bytes,
+    this.choices, {
+    this.mirrored = false,
+    this.ocrFailed = false,
+  });
   final Uint8List bytes;
   final List<String> choices;
   final bool mirrored;
+  final bool ocrFailed;
 }
 
 typedef PlateShutter = Future<PlatePhoto> Function();
+
+/// Extract each photo pass independently so rows from different crops never mix.
+List<String> photoCandidates(Iterable<String> passes) {
+  final plates = <String>{};
+  final possible = <String>{};
+  for (final text in passes) {
+    final rows =
+        text
+            .split(RegExp(r'[\r\n]+'))
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+    for (var i = 0; i < rows.length; i++) {
+      plates.addAll(plateCandidates(rows[i]));
+      if (i == 0) continue;
+      final top = rows[i - 1].toUpperCase().replaceAll(RegExp(r'\s'), '');
+      final bottom = rows[i].replaceAll(RegExp(r'\s'), '');
+      if (!RegExp(r'^\d{2,3}\.?\d{2}$').hasMatch(bottom)) continue;
+      if (RegExp(r'^\d{2}[-–.]?[A-Z]{1,2}\d?$').hasMatch(top)) {
+        plates.addAll(plateCandidates('$top\n$bottom'));
+      } else if (RegExp(r'^\d{2}-8\d$').hasMatch(top) &&
+          RegExp(r'^\d{3}\.\d{2}$').hasMatch(bottom)) {
+        // Only the series letter can be B. Never replace 8 in the serial.
+        possible.add(normalizePlate(top.replaceFirst('-8', '-B') + bottom));
+      }
+    }
+  }
+  // If no two readings agree, let staff choose instead of hiding a conflict.
+  if (!plates.any(possible.contains)) plates.addAll(possible);
+  return plates.toList();
+}
 
 class PlateTarget {
   const PlateTarget(this.plate, this.bounds, this.characterHeight);

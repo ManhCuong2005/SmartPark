@@ -46,14 +46,18 @@ class LivePlateReader {
     });
   }
 
-  Future<List<PlateLine>?> readStill(
+  Future<List<String>> readStill(
     XFile file,
     Uint8List bytes,
     bool mirrored,
   ) async {
     final raw =
         await _read(bytes.toJS, mirrored.toJS, _guide, true.toJS).toDart;
-    return _lines(raw.toDart);
+    final result = jsonDecode(raw.toDart) as Map;
+    final texts = result['texts'] as List?;
+    // A cached browser script can still return only the preview boxes.
+    if (texts == null) return scanCandidates(_lines(raw.toDart) ?? []);
+    return photoCandidates(texts.cast<String>());
   }
 
   Future<void> releasePhoto(XFile file) async {

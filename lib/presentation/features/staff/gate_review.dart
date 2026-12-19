@@ -265,7 +265,9 @@ class _GateReviewState extends State<GateReview> {
                   const SizedBox(height: 10),
                   if (data == null && !selectKind) ...[
                     Txt(
-                      widget.choices.isEmpty
+                      photo.ocrFailed
+                          ? 'Bộ đọc biển số gặp lỗi. Nhập tay hoặc thử lại.'
+                          : widget.choices.isEmpty
                           ? 'Chưa đọc rõ biển số. Nhập tay hoặc chụp lại.'
                           : widget.choices.length > 1
                           ? 'Có nhiều kết quả. Chọn biển đúng trong ảnh.'

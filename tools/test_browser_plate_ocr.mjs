@@ -34,6 +34,7 @@ try {
    ['phone motorcycle', ['27-B1', '258.88'], false, 32],
    ['phone mirrored', ['37-K2', '456.78'], true, 32],
    ['phone narrow', ['27-B1', '258.88'], true, 32],
+   ['outside guide', ['43A-123.45'], false, 72],
    ['clutter around plate on car', ['43A-123.45'], false, 60],
    ['tilted plate on car', ['43A-123.45'], false, 64],
    ['dim tilted plate on car', ['43A-123.45'], false, 64],
@@ -72,7 +73,7 @@ try {
      context.fillText(texts[0],0,-3); context.fillText(texts[1],0,24);
    } else {
    context.fillStyle = 'black'; context.font = `bold ${fontSize}px Arial`; context.textAlign = 'center';
-   texts.forEach((text, i) => context.fillText(text, 640, texts.length === 1 ? 390 : 320 + i * 110));
+   texts.forEach((text, i) => context.fillText(text, 640, name === 'outside guide' ? 120 : texts.length === 1 ? 390 : 320 + i * 110));
    }
    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'));
    const start = performance.now();
@@ -85,9 +86,11 @@ try {
  for (const result of results) {
   if (result.name === 'blank frame') { assert.equal(result.usable, false); continue; }
   assert.equal(result.usable, true);
-  const plate = result.lines.map(line => line.text).join('').replace(/[^A-Z0-9]/g, '');
   const expected = {'phone motorcycle':'27B125888','phone mirrored':'37K245678','phone narrow':'27B125888'};
-  assert.equal(plate, expected[result.name] ?? (result.name.startsWith('motorcycle') ? '59X112345' : '43A12345'), result.name);
+  const plate = expected[result.name] ?? (result.name.startsWith('motorcycle') ? '59X112345' : '43A12345');
+  assert.ok(result.texts.some(text => text.replace(/[^A-Z0-9]/g, '') === plate), result.name);
+  if (result.name === 'outside guide') continue;
+  assert.equal(result.lines.map(line => line.text).join('').replace(/[^A-Z0-9]/g, ''), plate, result.name);
   assert.ok(result.lines.every(line => line.left >= .1 && line.right <= .9 && line.top >= .25 && line.bottom <= .75));
   if (result.name.includes('tilted')) {
    const line = result.lines[0];
